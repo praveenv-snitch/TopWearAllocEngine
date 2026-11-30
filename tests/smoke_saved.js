@@ -39,7 +39,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   const units = +name.split('_').pop();
   $('svBy').value = 'QC';
   $('svSave').click(); await tick(30);
-  ok(/Saved as/.test($('svMsg').textContent), 'save message: ' + $('svMsg').textContent);
+  ok($('saveDlg').style.display === 'none', 'dialog closes after save');
   const keys = [...store.keys()].filter(k => k.startsWith('alloc:'));
   ok(keys.length === 1, 'one alloc in KV');
   const saved = JSON.parse(store.get(keys[0]).v), sid = keys[0].slice(6);
@@ -53,11 +53,23 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   $('savedQ').value = name.slice(0, 8); $('savedQ').dispatchEvent(new w.Event('input'));
   ok(d.querySelectorAll('#savedList tbody tr').length === 1, 'search by name');
   d.querySelector('#savedList tbody tr button').click(); await tick(20);
-  const fresh = ev(`JSON.stringify(allocCsv(allocate([${kx}],[...Array(NS).keys()],PMODE,cfgNow(),weights(),{pin:{}})))`);
+  const fresh = ev(`JSON.stringify(allocCsv(SAVE_OUT))`);
   ok(dl && JSON.stringify(dl.rows) === JSON.stringify(saved.csv) && dl.file === name + '.csv', 're-download = saved file');
   ok(JSON.stringify(saved.csv) === fresh, 'saved file = what Download gave at save time');
   console.log('  saved', saved.lines.length, 'lines,', units, 'units; re-download identical');
 
+  // ---- 1b. stock block: saved stock is not offered again until 10:00 IST next day; deleting releases it
+  const v0 = JSON.parse(store.get(keys[0]).v);
+  ok(v0.res && v0.meta.blk > Date.now() && new Date(v0.meta.blk + 330 * 60000).getUTCHours() === 10, 'block stored, ends 10:00 IST');
+  ok(ev('RES.live') && ev('RES.allocs.length') === 1, 'reserved loaded after save');
+  ok(!!d.querySelector('.toast') && /blocked/.test(d.querySelector('.toast').textContent), 'save toast');
+  const blk = JSON.parse(ev(`(()=>{const sts=[...Array(NS).keys()],o=allocate([${kx}],sts,PMODE,cfgNow(),weights(),{pin:{}}),saved=new Set(SAVE_OUT.flatMap(r=>r.codes||[]));
+    const pl=placementPool(${kx}),raw=K[${kx}];let loose=0;for(const z of [0,1])loose+=sum(pl.loose[z]);
+    return JSON.stringify({again:o.flatMap(r=>r.codes||[]).filter(c=>saved.has(c)).length,looseNow:loose,looseRaw:sum(raw[20])+sum(raw[21]),unitsA:sum(SAVE_OUT.map(r=>r.units)),unitsB:sum(o.map(r=>r.units))})})()`));
+  console.log('  block:', JSON.stringify(blk));
+  ok(blk.again === 0 && blk.looseNow <= blk.looseRaw, 'blocked stock not offered again');
+  ok(/Inventory blocked/.test(d.querySelector('#savedList').textContent), 'inventory blocked label');
+  await tick(5200); ok(!d.querySelector('.toast'), 'toast closes after 5 s');
   // ---- 2. analysis of a past allocation (from TW_ALLOCS_FILE) checked against D.perf
   const pid = ev(`Object.keys((D.perf||{}).a||{})[0]||''`);
   if (pid) {
@@ -124,9 +136,14 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   // store health chip
   ev(`RULES.push({id:'t3',meta:{bc:${L.bc},type:'colour',value:'Navy',cat:'SHIRTS'}});indexRules()`);
   ok(/1 store rule/.test(ev(`storeRuleChip(${si})`)), 'store rule chip');
-  // delete saved allocation
+  // delete saved allocation -> its block is released
   ev(`delSaved('${sid}')`); await tick(30);
   ok(![...store.keys()].includes('alloc:' + sid), 'saved allocation deleted');
+  ok(ev('RES.allocs.length') === 0 && ev('RES.codes.size') === 0, 'block released on delete');
+  // expired block is ignored
+  { const v = JSON.parse(store.get(keys[0]) ? store.get(keys[0]).v : '{}'); }
+  store.set('alloc:expired01', { v: JSON.stringify({ meta: { name: 'old', blk: Date.now() - 1000 }, lines: [], res: { loose: [['X', 0, [9]]], codes: ['PP6-X-1'], fso: [] } }), meta: { name: 'old', blk: Date.now() - 1000 }, exp: null });
+  ev('loadReserved()'); await tick(30); ok(ev('RES.allocs.length') === 0, 'expired block ignored');
   // worker rejects bad input
   const bad = await worker.fetch(new Request('https://t/api/rules', { method: 'POST', body: JSON.stringify({ bc: 'x', type: 'drop' }) }), env);
   ok(bad.status === 400, 'worker rejects a bad rule');
