@@ -7,6 +7,8 @@
 // KV keys
 //   alloc:<id>  {meta, lines}  expires 35 days after saving; list metadata = meta (name, date, poc, stores, skus, units, by)
 //   rule:<id>   {}             the rule itself lives in the key metadata (small), optional expiry
+// Stock block: a saved allocation reserves its WH stock (prepack codes + loose units per SKU x zone x size + loose fresh
+// sets) until meta.blk (ms, 10:00 IST the next day). GET /api/reserved sums the active blocks; deleting releases them.
 const ALLOC_TTL = 35 * 86400;
 const MAX_ALLOC_BYTES = 2 * 1024 * 1024;
 const RULE_TYPES = ["sku", "design", "meta", "colour", "sleeve", "band", "fit", "collar", "material", "less", "note"];
@@ -56,11 +58,33 @@ async function api(request, env, path) {
     if (!b || !b.meta || !Array.isArray(b.lines) || !b.lines.length || b.lines.length > 50000) return json({ error: "meta and lines required" }, 400);
     const x = b.meta, id = newId();
     const meta = { name: str(x.name, 120), date: str(x.date, 10), poc: str(x.poc, 40), stores: +x.stores || 0, skus: +x.skus || 0,
-      units: +x.units || 0, by: str(x.by, 40), src: str(x.src, 20), created: Date.now() };
+      units: +x.units || 0, by: str(x.by, 40), src: str(x.src, 20), created: Date.now(), blk: 0 };
+    const res = b.res && typeof b.res === "object" ? {
+      loose: (Array.isArray(b.res.loose) ? b.res.loose : []).filter(r => Array.isArray(r) && r.length === 3 && Array.isArray(r[2]))
+        .map(r => [str(r[0], 40), r[1] ? 1 : 0, r[2].slice(0, 10).map(v => Math.max(0, parseInt(v, 10) || 0))]),
+      codes: (Array.isArray(b.res.codes) ? b.res.codes : []).map(c => str(c, 60)).filter(Boolean),
+      fso: (Array.isArray(b.res.fso) ? b.res.fso : []).filter(r => Array.isArray(r) && r.length === 3)
+        .map(r => [str(r[0], 40), r[1] ? 1 : 0, Math.max(0, parseInt(r[2], 10) || 0)]),
+    } : null;
+    const until = +(b.res && b.res.until) || 0;                 // ms; 10:00 IST the next day (computed by the page)
+    if (res && until > Date.now() && until < Date.now() + 3 * 86400000) meta.blk = until;
     if (!meta.name || !/^\d{4}-\d{2}-\d{2}$/.test(meta.date)) return json({ error: "name and date (YYYY-MM-DD) required" }, 400);
     const csv = Array.isArray(b.csv) ? b.csv.filter(x => typeof x === "string") : [];        // the exact downloaded file, for re-download
-    await env.TW.put("alloc:" + id, JSON.stringify({ meta, cfg: b.cfg || null, lines: b.lines, csv }), { expirationTtl: ALLOC_TTL, metadata: meta });
+    await env.TW.put("alloc:" + id, JSON.stringify({ meta, cfg: b.cfg || null, lines: b.lines, csv, res: meta.blk ? res : null }), { expirationTtl: ALLOC_TTL, metadata: meta });
     return json({ id, meta, exp: Math.floor(Date.now() / 1000) + ALLOC_TTL });
+  }
+  if (path === "/api/reserved" && m === "GET") {          // sum of active stock blocks
+    const now = Date.now(), out = { loose: {}, codes: [], fso: {}, allocs: [] };
+    for (const a of await listAll(env, "alloc:")) {
+      if (!(a.meta.blk > now)) continue;
+      const v = await env.TW.get("alloc:" + a.id, { type: "json" });
+      if (!v || !v.res) continue;
+      for (const [sku, z, sz] of v.res.loose) { const k = sku + "|" + z, t = out.loose[k] || (out.loose[k] = Array(10).fill(0)); sz.forEach((u, i) => t[i] += u); }
+      out.codes.push(...v.res.codes);
+      for (const [sku, z, n] of v.res.fso) { const k = sku + "|" + z; out.fso[k] = (out.fso[k] || 0) + n; }
+      out.allocs.push({ id: a.id, name: a.meta.name, until: a.meta.blk, units: a.meta.units });
+    }
+    return json(out);
   }
   let mm = path.match(/^\/api\/allocs\/([a-z0-9]+)$/);
   if (mm && ID_RE.test(mm[1])) {
