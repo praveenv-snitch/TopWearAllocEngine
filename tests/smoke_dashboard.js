@@ -286,5 +286,22 @@ console.log('  fresh prepack + loose XS/XXL:', JSON.stringify(pe));
 ok(pe.partialLoose === 0, 'loose fresh = complete 12-unit set only');
 ok(pe.ppIncomplete === 0, 'fresh prepack lines always cover XS-XXL');
 ok(!pe.example || (pe.csvPP === pe.example.packs && pe.csvLoose >= 1), 'download: pack codes + loose XS/XXL rows');
+// --- v10: red loose sizes on prepack lines + legend, column filters
+ev(`BASKET=[];LS.set('tw_basket',[]);showSku(K[${ev(`(()=>{for(let k=0;k<K.length;k++)if(K[k][43]+K[k][44]>4&&sum(K[k][20])+sum(K[k][21])>40)return k;return 0})()`)}][0])`);
+const fRow = d.querySelector('#pTbl .fr');
+ok(!!fRow && fRow.querySelectorAll('input').length === 4 && fRow.querySelectorAll('select').length === 4, 'filter row: 4 text + 4 dropdowns');
+const fN0 = d.querySelectorAll('#pTbl tbody tr').length, fSt = d.querySelector('#pTbl tbody tr td').textContent;
+const fSi = fRow.querySelector('input[data-c="Store"]'); fSi.value = fSt.slice(0, 6); fSi.dispatchEvent(new w.Event('input'));
+const fVis = [...d.querySelectorAll('#pTbl tbody tr')].filter(r => r.style.display !== 'none');
+console.log('  filter store "' + fSt.slice(0, 6) + '":', fVis.length, 'of', fN0, 'rows |', txt(d.querySelector('#pTbl .hint:not(:empty)') || d.body).slice(0, 40));
+ok(fVis.length >= 1 && fVis.length <= fN0 && fVis.every(r => r.cells[0].textContent.toLowerCase().includes(fSt.slice(0, 6).toLowerCase())), 'store filter');
+fSi.value = ''; fSi.dispatchEvent(new w.Event('input'));
+const fPk = fRow.querySelector('select[data-c="Pack"]'); if ([...fPk.options].some(o => o.value === 'Loose')) { fPk.value = 'Loose'; fPk.dispatchEvent(new w.Event('change'));
+  ok([...d.querySelectorAll('#pTbl tbody tr')].filter(r => r.style.display !== 'none').every(r => r.cells[7].textContent.trim() === 'loose'), 'pack filter'); fPk.value = ''; fPk.dispatchEvent(new w.Event('change')); }
+const fRed = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0,300),sts=[...Array(NS).keys()],{m}=budgets(sts),o=allocate(ks,sts,'fresh',cfgNow(),weights(),{fresh:true,budget:m});
+  const html=allocTable(o,2000),r=o.find(x=>x.packType==='PREPACK'&&(x.extra||[]).some(v=>v)),cell=r?szHtml(r):'';
+  return JSON.stringify({legend:html.includes('Sizes in red'),cell,redOnlyExtra:r?SZ.every((z,i)=>cell.includes('szx">'+z+':')===!!r.extra[i]):true})})()`));
+console.log('  red sizes:', fRed.cell.replace(/<[^>]+>/g, m => m.includes('szx') ? '[' : ']').slice(0, 80));
+ok(fRed.legend && fRed.redOnlyExtra, 'red loose sizes + legend');
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
