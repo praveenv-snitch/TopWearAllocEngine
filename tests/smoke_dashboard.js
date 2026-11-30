@@ -44,20 +44,22 @@ const before = rows(); if (navy) { ev(`basketToggle('${navy}')`); console.log(' 
 // --- placement rules over a large sample (auto = fresh + replen), the same allocator as "Where to allocate"
 const RULES = `(out,fresh)=>{const fs=D.packs.fresh_set,bad=[];let fl=0,fp=0,rl=0,rp=0;const seen=new Set();
  for(const r of out){const a=K[r.k],pl=fresh?freshPool(r.k):placementPool(r.k);
-  if(r.packType==='PREPACK'){ if(r.units!==r.packs*r.depth)bad.push('prepack units '+a[0]);
+  if(r.packType==='PREPACK'){ const ex=r.extra||Array(10).fill(0); if(r.units!==r.packs*r.depth+ex.reduce((p,q)=>p+q,0))bad.push('prepack units '+a[0]);
+   const rat=D.packs.prepack[String(r.depth)]; if(r.type==='FRESH'&&!PLUS_RE.test(a[0]))fs.forEach((x,i)=>{if(x&&!rat[i]&&ex[i]>x)bad.push('extra > set '+a[0]);if(rat[i]&&ex[i])bad.push('extra on a pack size '+a[0])});
+   if(r.type!=='FRESH'&&ex.some(v=>v))bad.push('extra on replen '+a[0]);
    if(r.type==='FRESH'&&r.packs!==2)bad.push('fresh prepacks != 2 '+a[0]); if(r.packs<1||r.packs>2)bad.push('replen packs '+a[0]);
    if(r.codes.length!==r.packs)bad.push('codes != packs '+a[0]);
    for(const c of r.codes){if(!c.includes('-'+a[0]+'-')||!c.startsWith('PP'+r.depth+'-'))bad.push('code not this SKU / depth '+c);
     if(!pl.codes[r.z].includes(c))bad.push('code not on hand in zone '+c)}
    r.type==='FRESH'?fp++:rp++; }
   else if(r.type==='FRESH'){ const set=PLUS_RE.test(a[0])?D.packs.fresh_set_plus:fs; if(r.split.some((v,i)=>v>set[i]))bad.push('fresh>set '+a[0]);
-   if(!PLUS_RE.test(a[0])&&[1,2,3,4].some(i=>r.split[i]<set[i]))bad.push('fresh set missing core size '+a[0]); fl++; }
+   if(!PLUS_RE.test(a[0])&&set.some((x,i)=>r.split[i]<x))bad.push('fresh loose set not complete '+a[0]); fl++; }
   else { if(r.split.some(v=>v>6))bad.push('replen > 6 a size '+a[0]); rl++; }
   if(!r.ok)bad.push('fulfilment flag '+a[0]);
   if(r.type==='FRESH'&&STOCK[r.si*K.length+r.k])bad.push('fresh to carrying store '+a[0]);
   if(r.type==='REPLEN'&&!STOCK[r.si*K.length+r.k])bad.push('replen to non-carrying store '+a[0]);}
  const use=new Map();for(const r of out){const u=use.get(r.k)||{l:[Array(10).fill(0),Array(10).fill(0)],p:[0,0],s:[0,0]};
-  if(r.packType==='PREPACK'){u.p[r.z]+=r.packs;for(const c of r.codes){if(seen.has(c))bad.push('code used twice '+c);seen.add(c)}}
+  if(r.packType==='PREPACK'){u.p[r.z]+=r.packs;(r.extra||[]).forEach((v,i)=>u.l[r.z][i]+=v);for(const c of r.codes){if(seen.has(c))bad.push('code used twice '+c);seen.add(c)}}
   else{r.split.forEach((v,i)=>u.l[r.z][i]+=v);if(r.type==='FRESH')u.s[r.z]++}use.set(r.k,u)}
  for(const [k,u] of use){const pl=fresh?freshPool(k):placementPool(k);for(const z of [0,1]){if(u.p[z]>pl.packs[z])bad.push('packs over '+K[k][0]);
   if(fresh&&u.s[z]>pl.fso[z])bad.push('full size options over '+K[k][0]);
@@ -271,5 +273,18 @@ console.log('  mix gap follows benchmark: ok');
 ok(!ev(`S.some(s=>/srushti/i.test(s[17]))`), 'POC rename');
 ev(`showSku(K[${kx}][0])`); ok(!txt($('simOut') || d.body).includes('#undefined'), 'cluster rank undefined');
 console.log('  POCs:', ev(`[...new Set(S.map(s=>s[17]))].join(', ')`));
+// --- v9: fresh prepack + loose XS / XXL, complete loose sets only
+const pe = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0,400),sts=[...Array(NS).keys()],{m}=budgets(sts);
+  const out=allocate(ks,sts,'fresh',cfgNow(),weights(),{fresh:true,budget:m});
+  const pp=out.filter(r=>r.packType==='PREPACK'),withEx=pp.filter(r=>(r.extra||[]).some(v=>v)),lo=out.filter(r=>r.packType==='LOOSE'&&!PLUS_RE.test(K[r.k][0]));
+  const fs=D.packs.fresh_set,partial=lo.filter(r=>fs.some((x,i)=>r.split[i]!==x)).length;
+  const ex=withEx[0],csv=ex?allocCsv([ex]):[];
+  return JSON.stringify({pp:pp.length,withExtra:withEx.length,ppIncomplete:pp.filter(r=>!PLUS_RE.test(K[r.k][0])&&fs.some((x,i)=>x>0&&r.split[i]<1)).length,loose:lo.length,partialLoose:partial,
+    example:ex?{sku:K[ex.k][0],packs:ex.packs,depth:ex.depth,split:ex.split.slice(0,6),units:ex.units}:null,
+    csvRows:csv.length-1,csvPP:csv.filter(l=>l.includes(',PREPACK,')).length,csvLoose:csv.filter(l=>l.includes(',LOOSE,')).length})})()`));
+console.log('  fresh prepack + loose XS/XXL:', JSON.stringify(pe));
+ok(pe.partialLoose === 0, 'loose fresh = complete 12-unit set only');
+ok(pe.ppIncomplete === 0, 'fresh prepack lines always cover XS-XXL');
+ok(!pe.example || (pe.csvPP === pe.example.packs && pe.csvLoose >= 1), 'download: pack codes + loose XS/XXL rows');
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
