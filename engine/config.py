@@ -192,8 +192,15 @@ PACKS = {
 # fill_budget x base stock; the units (fill_budget x base - net stock) are split between Shirts and T-shirts by
 # category gap (category base - category net stock), each category capped at fill_budget x its category base.
 FRESH_RUN = {"fill_budget": 1.10, "min_proj_30d": 2}
+# Replen (Store_Replen rules, SRU_RPL_3 / 5 / 6): own-SKU ROS x cover days x the SKU's 60-day size ratio - (stock + JIT);
+# a size with a need gets at least min_size; caps per size; own-zone WH only; the store must end with min_sizes sizes.
+REPLEN = {"cover_days": 15,
+          "min_size": [1, 3, 4, 4, 3, 1, 3, 3, 3, 3],          # XS S M L XL XXL 3XL 4XL 5XL 6XL (only when there is a need)
+          "max_size": [3, 6, 6, 6, 6, 3, 3, 3, 3, 3],          # fringe sizes 3, core sizes 6
+          "min_sizes": 4, "min_sizes_plus": 3}
 ALLOC = {"days_cover": 30,           # days of projected sales a line should cover
-         "fill_ceiling": 140}       # % of base stock x ideal category mix; network median fill is ~130% today
+         "fill_ceiling": 120,       # % of base stock x ideal category mix (Where to allocate, fresh + replen lines)
+         "fill_ceiling_hot": 140}   # ... raised to this for a line whose metafield sells above its ideal share       # % of base stock x ideal category mix; network median fill is ~130% today
 
 
 SQL_PARAMS = {
