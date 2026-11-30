@@ -179,6 +179,13 @@ const idx={};K.forEach((k,i)=>idx[k[0]]=i);
 const STOCK={},storeStock=Array.from({length:NS},()=>[]);
 {const a=u16(D.stock),w=D.stockW;for(let o=0;o<a.length;o+=w){const sz=Array.from(a.subarray(o+9,o+19));
  const r=[a[o],a[o+1],a[o+2],a[o+3],a[o+4],a[o+5],a[o+6],a[o+7],a[o+8]-1,sz.some(x=>x)?sz:0];STOCK[r[0]*K.length+r[1]]=r;storeStock[r[0]].push(r)}}
+// replen inputs (Store_Replen SRU_RPL_1 / 2, exclusion + discount lists): RPL[si*K+k] = {ros, ratio[10], core};
+// RPL_NO[si*K+k] = reason the pair is held back from replen (1 low sell-through, 2 exclusion list, 3 discount SKU, 4 no own ROS)
+const RPL=new Map(),RPL_NO=new Map();
+{const R_=D.replen||{};if(R_.ok){const a=u16(R_.ok),r=b64(R_.ratio),c=b64(R_.core);for(let i=0,j=0;i*3<a.length;i++){
+  RPL.set(a[i*3]*K.length+a[i*3+1],{ros:a[i*3+2]/1000,ratio:Array.from(r.subarray(i*10,i*10+10),x=>x/250),core:!!c[i]})}}
+ if(R_.no){const a=u16(R_.no),y=b64(R_.why);for(let i=0;i*2<a.length;i++)RPL_NO.set(a[i*2]*K.length+a[i*2+1],y[i])}}
+const RPL_WHY=['','sell-through below the store-category average','on the exclusion list','discounted SKU','no own sales history (ROS)','not in the replen tables'];
 // store x SKU pairs the store carried before but has no stock / JIT of now ("Store Repeat" in store_avail.py)
 const REPEAT=new Set();{const a=u16(D.repeat||'');for(let o=0;o+1<a.length;o+=2)REPEAT.add(a[o]*K.length+a[o+1])}
 const proj=(k,si)=>{const r=K[k][32];if(r<0)return 0;const q=PROJ[r*NS+si]/255;return q*q*D.rosMax};
@@ -249,8 +256,8 @@ const bandIdx=b=>D.bands.indexOf(b);
 // Gap state per store x category, in UNITS, consumed as units are allocated (so 2 navy SKUs share one navy gap).
 //  meta / colour / price-band gap units = (benchmark share - actual stock share) x category base stock
 function newGapState(){return new Map()}
-function gapsOf(G,si,c,ceil){const key=si*2+c;let g=G.get(key);if(g)return g;const h=D.health[si][c];
- g={room:fillRoom(si,c,ceil),opt:h?Math.max(h.idealOpts-h.opts,0):0,mix:{},col:{},band:{},slv:{},size:Array(10).fill(0)};
+function gapsOf(G,si,c,ceil,ceilHot){const key=si*2+c;let g=G.get(key);if(g)return g;const h=D.health[si][c];
+ g={room:fillRoom(si,c,ceil),roomHot:fillRoom(si,c,Math.max(ceil,ceilHot||ceil)),opt:h?Math.max(h.idealOpts-h.opts,0):0,mix:{},col:{},band:{},slv:{},size:Array(10).fill(0)};
  if(h&&h.base){const B=h.base,bm=bandMix(h);for(const x in h.mix)g.mix[x]=(mixB(h.mix[x])-h.mix[x][1])*B;for(const x in h.col)g.col[x]=(h.col[x][0]-h.col[x][1])*B;
   for(const x in bm)g.band[x]=(bm[x][0]-bm[x][1])*B;for(const x in h.sleeve||{})g.slv[x]=(h.sleeve[x][0]-h.sleeve[x][1])*B;
   // size gap units: (weighted size sales share - stock size share) x category base
@@ -272,35 +279,47 @@ function freshPool(k){const p=POOL[k];if(!p)return null;const c=codesOf(k,p[4]);
 const poolUnits=(pl,z)=>sum(pl.loose[z])+pl.packs[z]*(pl.depth||0);
 
 // Pack builder: what one store x SKU line would be, given the remaining WH pool.
-//  FRESH  (store doesn't carry it): exactly 2 prepacks (only if the zone has 2 coded packs), else one loose size set
+//  FRESH  (store doesn't carry it): exactly 2 prepacks (only if the zone has 2 coded packs) + loose XS / XXL the pack lacks, else one complete loose size set
 //         XS1 S2 M3 L3 XL2 XXL1 (plus styles: 3XL-6XL) with S-XL complete; in the fresh pool a set also needs a FULL_SIZE_OPTION.
 //  REPLEN (store carries it): per-size need = max(set qty, projected need x store size curve) - store stock, max 6 a size.
 //         Prepacks (store_replen_prepack rule): packs = max over sizes of ceil(need ÷ units of that size in a pack),
 //         capped at 1 for packs of 10+ units (else 2), +1 if any size needs 5+, never more than 2. Otherwise loose sizes.
 //  Own-zone WH first, then the other zone (fallback). Sizes the WH doesn't have are skipped, never substituted.
-function replenNeed(k,si,p,cfg){
- const a=K[k],st=STOCK[si*K.length+k],plus=PLUS_RE.test(a[0]),set=plus?D.packs.fresh_set_plus:D.packs.fresh_set;
- const h=D.health[si][a[1]],curve=h&&h.size[0].some(x=>x>0)?h.size[0]:set.map(x=>x/sum(set)),have=st&&st[9]?st[9]:Array(10).fill(0);
- const want=Math.ceil(p*cfg.cover);
- return set.map((x,i)=>{if(!x&&!curve[i])return 0;const tgt=Math.max(x,Math.round(want*curve[i]));return Math.min(6,Math.max(0,tgt-have[i]))})}
+// Replen need per size (Store_Replen RPL 3 + RPL 6): own-SKU ROS x cover days x the SKU's 60-day size ratio at this store
+// - (stock + JIT); a size with a need gets at least min_size,
+// never more than max_size (fringe 3, core 6); no need -> 0 (no top-up).
+function replenNeed(k,si){
+ const rp=RPL.get(si*K.length+k),rc=D.replenCfg;if(!rp)return Array(10).fill(0);
+ const st=STOCK[si*K.length+k],have=st&&st[9]?st[9]:Array(10).fill(0),ratio=rp.ratio;   // no 60-day size sales -> no need (as RPL 3)
+ return ratio.map((r,i)=>{const raw=rp.ros*rc.cover_days*r-(have[i]||0);if(raw<=0)return 0;return Math.min(rc.max_size[i],Math.max(rc.min_size[i],Math.round(raw)))})}
+// size check after replen: stock + JIT + this line must cover min_sizes sizes (min_sizes_plus for plus styles)
+const replenSizesOk=(k,si,split)=>{const st=STOCK[si*K.length+k],have=st&&st[9]?st[9]:Array(10).fill(0),rc=D.replenCfg;
+ return split.filter((v,i)=>v+(have[i]||0)>0).length>=(PLUS_RE.test(K[k][0])?rc.min_sizes_plus:rc.min_sizes)};
 function buildLine(k,si,type,pool,p,cfg){
  const a=K[k],plus=PLUS_RE.test(a[0]),depth=pool.depth,ratio=depth?D.packs.prepack[String(depth)]:null;
- const pref=zoneWh(S[si][5]),order=pref<0?(poolUnits(pool,0)>=poolUnits(pool,1)?[0,1]:[1,0]):[pref,1-pref];
- const need=type==='REPLEN'?replenNeed(k,si,p,cfg):null;
+ const pref=zoneWh(S[si][5]),order=pref<0?(poolUnits(pool,0)>=poolUnits(pool,1)?[0,1]:[1,0]):type==='REPLEN'?[pref]:[pref,1-pref];   // replen: own zone WH only
+ const need=type==='REPLEN'?replenNeed(k,si):null,mx=D.replenCfg.max_size;
  for(const z of order){
   if(ratio&&pool.packs[z]>0){
    let n=0;
    if(type==='FRESH')n=pool.packs[z]>=D.packs.fresh_prepacks?D.packs.fresh_prepacks:0;           // strictly 2, never 1
    else if(sum(need)>0){n=Math.max(...need.map((x,i)=>ratio[i]?Math.ceil(x/ratio[i]):0));
-    n=Math.min(n,depth>=10?1:2);if(need.some(x=>x>=5))n++;n=Math.min(n,D.packs.replen_prepacks_max,pool.packs[z])}
-   if(n>0)return {z,fallback:pref>=0&&z!==pref,packType:'PREPACK',packs:n,depth,split:ratio.map(x=>x*n),units:n*depth};
+    n=Math.min(n,depth>=10?1:2);if(need.some(x=>x>=5))n++;n=Math.min(n,D.packs.replen_prepacks_max,pool.packs[z]);
+    while(n>0&&ratio.some((x,i)=>x*n>mx[i]))n--;                                    // per-size caps hold for packs too
+    if(n>0&&!replenSizesOk(k,si,ratio.map(x=>x*n)))n=0}
+   if(n>0){
+    // fresh: 2 packs (e.g. S2 M4 L4 XL2) + loose units for the set sizes the pack doesn't carry (XS 1, XXL 1), when on hand
+    const extra=Array(10).fill(0);
+    if(type==='FRESH'){const set=plus?D.packs.fresh_set_plus:D.packs.fresh_set,L=pool.loose[z];set.forEach((x,i)=>{if(x>0&&!ratio[i])extra[i]=Math.min(x,L[i]||0)})
+     if(!plus&&set.some((x,i)=>x>0&&!ratio[i]&&extra[i]<x))continue}    // complete set or no line: the WH lacks the loose XS / XXL this pack needs
+    return {z,fallback:pref>=0&&z!==pref,packType:'PREPACK',packs:n,depth,extra,split:ratio.map((x,i)=>x*n+extra[i]),units:n*depth+sum(extra)}}
   }
   const L=pool.loose[z];if(!sum(L))continue;let split;
   if(type==='FRESH'){
    if(pool.fso&&pool.fso[z]<=0)continue;                                   // fresh pool: no full size option left in this zone
    const set=plus?D.packs.fresh_set_plus:D.packs.fresh_set;split=set.map((x,i)=>Math.min(x,L[i]));
-   if(plus?[6,7,8,9].filter(i=>split[i]>=set[i]).length<3:[1,2,3,4].some(i=>split[i]<set[i]))continue}
-  else{split=need.map((x,i)=>Math.min(x,L[i]));if(!sum(split))continue}
+   if(plus?[6,7,8,9].filter(i=>split[i]>=set[i]).length<3:set.some((x,i)=>split[i]<x))continue}        // full set XS1 S2 M3 L3 XL2 XXL1 or nothing
+  else{split=need.map((x,i)=>Math.min(x,L[i]));if(!sum(split)||!replenSizesOk(k,si,split))continue}
   return {z,fallback:pref>=0&&z!==pref,packType:'LOOSE',packs:0,depth:0,split,units:sum(split)};
  }
  return null;
@@ -325,7 +344,7 @@ function lineValue(f,line,type,g,w,maxStr,k,si){
  let price=take(g.band[f.band]);
  if(price===0){const bi=bandIdx(f.band);for(const d of [-1,1]){const b=D.bands[bi+d];if(b&&g.band[b]>0)price=Math.max(price,0.5*take(g.band[b]))}}   // nearest price tier
  let rn=0;if(type==='REPLEN'){const st=STOCK[si*K.length+k],have=st?st[2]+st[7]:0;
-  rn=st&&st[6]?1:f.p>0?clamp(1-(have/f.p)/D.alloc.days_cover,0,1):0}         // size-broken = 1; fast seller = how far below 30 days of cover
+  rn=st&&st[6]?1:f.p>0?clamp(1-(have/f.p)/D.replenCfg.cover_days,0,1):0}         // size-broken = 1; fast seller = how far below the replen cover
  const sizeClosed=line.split?sum(line.split.map((v,i)=>Math.min(v,Math.max(g.size[i]||0,0))))/u:0;
  const c={ros:sold/u,str:maxStr?f.str/maxStr:0,mix_gap:take(g.mix[f.mk]),colour_gap:take(g.col[f.colKey]),price_gap:price,
   sleeve_gap:take(g.slv[f.slv]),size_gap:sizeClosed,cluster:f.clus||0,
@@ -348,20 +367,25 @@ function lineValue(f,line,type,g,w,maxStr,k,si){
 function allocate(ks,sts,mode,cfg,w,opts){
  opts=opts||{};
  let EXH=false;const exPP=opts.exhaust==='prepacks';   // EXH = exhaust pass running
- const ceil=(cfg.fill||140)/100,G=newGapState(),pools=new Map(),out=[];
+ const ceil=(cfg.fill||120)/100,ceilHot=(cfg.fillHot||cfg.fill||120)/100,G=newGapState(),pools=new Map(),out=[];
  const poolOf=k=>{if(!pools.has(k)){const pl=opts.fresh?freshPool(k):placementPool(k);
   if(pl&&opts.pin&&opts.pin[k])for(const z of [0,1]){const pin=opts.pin[k].filter(c=>pl.codes[z].includes(c));pl.codes[z]=[...pin,...pl.codes[z].filter(c=>!pin.includes(c))]}
   if(pl&&opts.zone!=null){const o=1-opts.zone;pl.loose[o]=Array(10).fill(0);pl.packs[o]=0;if(pl.fso)pl.fso[o]=0}pools.set(k,pl)}return pools.get(k)};
- const gaps=(si,c)=>{const g=gapsOf(G,si,c,ceil);if(opts.budget&&!g.bud){g.bud=1;g.room=opts.budget.get(si*2+c)||0}return g};
+ const gaps=(si,c)=>{const g=gapsOf(G,si,c,ceil,ceilHot);if(opts.budget&&!g.bud){g.bud=1;g.room=g.roomHot=opts.budget.get(si*2+c)||0}return g};
+ // fill ceiling: 120% of base x ideal mix; 140% for a line whose metafield sells above its ideal share at the store
+ const roomOf=(g,x)=>x.f.hot?g.roomHot:g.room;
  let maxStr=0;for(const si of sts)for(const c of [0,1]){const h=D.health[si][c];if(h)maxStr=Math.max(maxStr,h.str)}
- const skips=[],cand=[],minP=opts.fresh?(D.fresh.min_proj_30d||2)/30:0,clusOf=new Map();
+ const skips=[],held=[],cand=[],minP=opts.fresh?(D.fresh.min_proj_30d||2)/30:0,clusOf=new Map();
  const clusterFactor=(k,si)=>{if(!clusOf.has(k))clusOf.set(k,clusterRank(k).fac);return clusOf.get(k).get(S[si][6])||0};
  for(const k of ks){if(!poolOf(k))continue;for(const si of sts){
   const f=storeFactors(si,k);if(!f)continue;f.clus=clusterFactor(k,si);const has=!!STOCK[si*K.length+k];
   const type=mode==='fresh'?'FRESH':mode==='replen'?'REPLEN':(has?'REPLEN':'FRESH');
   if(type==='FRESH'&&has)continue;if(type==='REPLEN'&&!has)continue;
   if(opts.ftype){const rp=REPEAT.has(si*K.length+k);if(opts.ftype==='fresh'&&rp||opts.ftype==='repeat'&&!rp)continue}
-  if(f.p*cfg.cover<(type==='FRESH'?2:1)||f.p<minP)continue;          // not enough projected demand for this line
+  {const m=(D.health[si][f.c]||{mix:{}}).mix[f.mk];f.hot=!!m&&(m[2]||0)>(m[0]||0)}           // metafield sells above its ideal share
+  if(type==='REPLEN'){const key=si*K.length+k,rp=RPL.get(key);       // replen: Store_Replen gate + own-SKU ROS only
+   if(!rp){held.push({si,k,why:RPL_NO.get(key)||5});continue}f.p=rp.ros;f.ev=3;f.core=rp.core}
+  else if(f.p*cfg.cover<2||f.p<minP)continue;          // not enough projected demand for this fresh line
   const rh=ruleHit(si,k);if(rh&&rh.block){skips.push({si,k,rule:rh.block});continue}          // store rule: never sent here
   cand.push({k,si,f,type,has,less:rh&&rh.less||null})}}
  const heap=[],push=x=>{heap.push(x);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p].v>=heap[i].v)break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}},
@@ -369,12 +393,12 @@ function allocate(ks,sts,mode,cfg,w,opts){
  const maxC=opts.maxColours==null?Infinity:opts.maxColours,famSent=new Map(),ksSet=new Set(ks);
  const famFull=(si,k)=>{const st=famSent.get(si+'|'+famOf(k));return st&&!st.has(k)&&st.size>=maxC};
  const taken=new Set();        // one line per store x SKU (a family colour is never picked again by the greedy pass)
- const evalC=x=>{if(taken.has(x.si*K.length+x.k))return null;const g=gaps(x.si,x.f.c);if(g.room<=0)return null;if(x.type==='FRESH'&&famFull(x.si,x.k))return null;const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,cfg);if(!line)return null;
+ const evalC=x=>{if(taken.has(x.si*K.length+x.k))return null;const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return null;if(x.type==='FRESH'&&famFull(x.si,x.k))return null;const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,cfg);if(!line)return null;
   if(EXH&&exPP&&line.packType!=='PREPACK')return null;                      // exhaust prepacks only: loose stays in the WH
   if(x.less&&x.type==='REPLEN'){if(line.packType==='PREPACK'){if(line.packs>1){const n=Math.ceil(line.packs/2),r=D.packs.prepack[String(line.depth)];line.packs=n;line.split=r.map(v=>v*n);line.units=n*line.depth}}
    else{line.split=line.split.map(v=>Math.ceil(v/2));line.units=sum(line.split)}}            // store rule "send less": half the replen line
-  if(line.units>g.room){if(x.type==='FRESH'||line.packType==='PREPACK')return null;        // fresh sets and packs are never cut down
-   line.split=line.split.map(v=>Math.floor(v*g.room/line.units));line.units=sum(line.split);if(!line.units)return null}
+  if(line.units>room){if(x.type==='FRESH'||x.type==='REPLEN'||line.packType==='PREPACK')return null;   // fresh sets, replen lines (minimums / size check) and packs are never cut down
+   line.split=line.split.map(v=>Math.floor(v*room/line.units));line.units=sum(line.split);if(!line.units)return null}
   const st=STOCK[x.si*K.length+x.k],have=st?st[2]+st[7]:0,maxDoi=S[x.si][10]||90;
   if(!x.force&&x.f.p*maxDoi<0.5*(have+line.units)*(x.type==='FRESH'?0.5:1))return null;   // would sit far beyond the store's DOI cap
   // colour family: start a style at a store only if its other available colours (up to the cap) also fit the room,
@@ -383,17 +407,17 @@ function allocate(ks,sts,mode,cfg,w,opts){
    for(const k2 of FAM.get(famOf(x.k))||[]){if(n>=maxC)break;if(k2===x.k||!ksSet.has(k2)||STOCK[x.si*K.length+k2]||taken.has(x.si*K.length+k2))continue;
     if(opts.ftype&&((opts.ftype==='fresh')===REPEAT.has(x.si*K.length+k2)))continue;const p2=poolOf(k2);if(!p2)continue;
     const l2=buildLine(k2,x.si,'FRESH',p2,0,cfg);if(l2){need+=l2.units;n++}}
-   if(need>g.room)return null}
+   if(need>room)return null}
   const val=lineValue(x.f,line,x.type,g,w,maxStr,x.k,x.si);if(x.less)val.s*=0.5;return {line,val}};
  for(const x of cand){const e=evalC(x);if(e){x.v=e.val.s;push(x)}}
 
  const commit=(x,e)=>{taken.add(x.si*K.length+x.k);const {line,val}=e,pool=poolOf(x.k),g=gaps(x.si,x.f.c),before=poolUnits(pool,line.z);
-  if(line.packType==='PREPACK'){pool.packs[line.z]-=line.packs;line.codes=pool.codes[line.z].splice(0,line.packs)}
+  if(line.packType==='PREPACK'){pool.packs[line.z]-=line.packs;line.codes=pool.codes[line.z].splice(0,line.packs);(line.extra||[]).forEach((v,i)=>pool.loose[line.z][i]-=v)}
   else{line.split.forEach((v,i)=>pool.loose[line.z][i]-=v);line.codes=[];if(x.type==='FRESH'&&pool.fso)pool.fso[line.z]--}
   // fulfilment check: every unit / code taken must have been on hand
-  line.ok=line.packType==='PREPACK'?line.codes.length===line.packs:pool.loose[line.z].every(v=>v>=0);
+  line.ok=(line.packType!=='PREPACK'||line.codes.length===line.packs)&&pool.loose[line.z].every(v=>v>=0);
   const snap={room:g.room,mix:g.mix[x.f.mk]||0,col:g.col[x.f.colKey]||0,band:g.band[x.f.band]||0,opt:g.opt};
-  g.room-=line.units;if(g.mix[x.f.mk]!==undefined)g.mix[x.f.mk]-=line.units;if(g.col[x.f.colKey]!==undefined)g.col[x.f.colKey]-=line.units;
+  g.room-=line.units;g.roomHot-=line.units;if(g.mix[x.f.mk]!==undefined)g.mix[x.f.mk]-=line.units;if(g.col[x.f.colKey]!==undefined)g.col[x.f.colKey]-=line.units;
   if(g.band[x.f.band]!==undefined)g.band[x.f.band]-=line.units;if(x.type==='FRESH')g.opt--;
   if(g.slv[x.f.slv]!==undefined)g.slv[x.f.slv]-=line.units;line.split.forEach((v,i)=>g.size[i]-=v);
   const st=STOCK[x.si*K.length+x.k],have=st?st[2]+st[7]:0;
@@ -413,9 +437,9 @@ function allocate(ks,sts,mode,cfg,w,opts){
   if(heap.length&&e.val.s<heap[0].v-1e-9){x.v=e.val.s;push(x);continue}          // stale: re-queue with its updated value
   commit(x,e)}};
  run();
- if(opts.exhaust){EXH=true;for(const si of sts)for(const c of [0,1]){const g=gaps(si,c);g.room=1e9}   // budget lifted for every store in scope
+ if(opts.exhaust){EXH=true;for(const si of sts)for(const c of [0,1]){const g=gaps(si,c);g.room=g.roomHot=1e9}   // budget lifted for every store in scope
   for(const x of cand){if(taken.has(x.si*K.length+x.k))continue;const e=evalC(x);if(e){x.v=e.val.s;push(x)}}run();EXH=false}
- out.ruleSkips=skips;out.ruleLess=out.filter(r=>r.less).length;
+ out.ruleSkips=skips;out.replenHeld=held;out.ruleLess=out.filter(r=>r.less).length;
  return out;
 }
 const ALLOC_TIPS={store:'Store name (excluded: no base stock or unmapped cluster)',sku:'SKU group allocated',type:'FRESH = store does not carry the SKU; REPLEN = store carries it and needs sizes / depth',
@@ -467,7 +491,7 @@ function allocCsv(out){
  out.forEach((r,i)=>{const a=K[r.k],s=S[r.si],tail=[CATS[a[1]],W[a[10]],W[a[27]],a[13],r.type,r.family?'Y':'',r.exhaust?'Y':''];
   const row=(facility,code,qty,type,sz,depth,chk)=>rows.push([i+1,s[0],s[1],s[6],s[5],facility,code,qty,type,a[0],sz,depth,...tail,chk||'OK'].map(q).join(','));
   if(r.packType==='PREPACK')(r.codes||[]).forEach(c=>row(r.z?((D.ppFac||{})[c]||FAC_S):FAC_N,c,1,'PREPACK','',r.depth));
-  else r.split.forEach((u,z)=>{if(u<=0)return;const sz=SKU_SIZE[SZ[z]]||SZ[z],code=a[0]+'-'+sz;
+  (r.packType==='PREPACK'?(r.extra||[]):r.split).forEach((u,z)=>{if(u<=0)return;const sz=SKU_SIZE[SZ[z]]||SZ[z],code=a[0]+'-'+sz;
    if(!r.z){row(FAC_N,code,u,'LOOSE',sz,'');return}
    const fs=facOf(r.k).slice().sort((p,q)=>q[1][z]-p[1][z]);let left=u;
    for(const [n,st] of fs){if(left<=0)break;const t=Math.min(left,st[z]);if(t>0){st[z]-=t;left-=t;row(n,code,t,'LOOSE',sz,'')}}
@@ -477,11 +501,13 @@ function allocCsv(out){
 function downloadCsv(rows,file){const blob=new Blob([rows.join('\n')],{type:'text/csv'}),u=URL.createObjectURL(blob),el=document.createElement('a');
  el.href=u;el.download=file;document.body.appendChild(el);el.click();el.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function downloadAlloc(out,name){downloadCsv(allocCsv(out),name+'_'+new Date().toISOString().slice(0,10)+'.csv')}
-const PACK_RULES=`<b>FRESH</b> (store doesn't carry the SKU): exactly <b>2 prepacks</b> when the zone has 2 coded packs on hand, otherwise one loose
- size set XS1 S2 M3 L3 XL2 XXL1 (12 units; S, M, L, XL must all be there, XS / XXL only if available; plus styles 3XL–6XL, at least 3 of 4).
- <b>REPLEN</b> (store carries it; goal: keep fast sellers stocked and fix broken sizes): per-size need = max(set qty, projected ${D.alloc.days_cover}-day sales × the store's size curve) − store stock, max 6 a size.
- Prepacks follow store_replen_prepack: packs = max over sizes of ⌈need ÷ units of that size in a pack⌉, capped at 1 for packs of 10+ units (else 2), +1 if any size needs 5+, never more than 2; otherwise only the loose sizes needed.
- Size-broken styles and styles under ${D.alloc.days_cover} days of cover score higher (weight "Replen need"). Every prepack is a real serial code on hand; sizes the WH doesn't have are skipped, never substituted.`;
+const PACK_RULES=`<b>FRESH</b> (store doesn't carry the SKU): exactly <b>2 prepacks</b> when the zone has 2 coded packs on hand, <b>plus 1 loose XS and 1 loose XXL</b> when the pack has no XS / XXL (if the WH has no loose XS / XXL, no line is sent)
+ (e.g. 2 × S1 M2 L2 XL1 + XS1 + XXL1 = 14 units); otherwise one complete loose size set <b>XS1 S2 M3 L3 XL2 XXL1</b> (12 units, every size must be there, never a partial set; plus styles 3XL–6XL, at least 3 of 4).
+ <b>REPLEN</b> (store carries it; same rules as Store_Replen): only when the SKU's sell-through beats the store-category average or it is a core SKU (SRU_RPL_2), and it is not on the exclusion list or a discounted SKU (exclusions apply to replen only).
+ Per size: need = own-SKU ROS (SRU_RPL_1, never similar SKUs) × ${D.replenCfg.cover_days} days × the SKU's 60-day size ratio − (stock + JIT); a size with a need gets at least XS 1 · S 3 · M 4 · L 4 · XL 3 · XXL 1 (3XL+ 3), no need = 0 (no top-up);
+ max 3 for XS / XXL / 3XL+ and 6 for S–XL. From the store's own zone WH only. The store must end with 4+ sizes (3+ for plus styles), otherwise no line.
+ Prepacks follow store_replen_prepack (packs = max over sizes of ⌈need ÷ units of that size in a pack⌉, max 2) as long as no size goes over its cap; otherwise loose.
+ Size-broken styles and styles under ${D.replenCfg.cover_days} days of cover score higher (weight "Replen need"). Every prepack is a real serial code on hand; sizes the WH doesn't have are skipped, never substituted.`;
 const HOW_ALLOC=`<div class="how"><b>How "Where to allocate" works (only the SKU(s) on this page)</b><ol>
  <li><b>Which SKUs.</b> Only the SKU you searched, or the SKUs in the "Add to allocation" basket, across every eligible store (filters above). Stock comes from AVAILABILITY_MASTER_V2_MERGED (loose sizes) and the prepacks in PREPACKS_ALLOCATION_HELPER_V1 that have live codes.</li>
  <li><b>Projected demand.</b> For each store, the SKU's rate of sale is projected from the similar SKUs' sales at that store (weighted by similarity and recency), blended with its own history if any. "Evidence" shows how much history backs it.</li>
@@ -489,7 +515,7 @@ const HOW_ALLOC=`<div class="how"><b>How "Where to allocate" works (only the SKU
  <li><b>Value of each store × SKU line.</b> Expected sell-through + how much of the store's gaps the line closes: metafield bucket, colour, price band (the nearest band counts half), options, category fill room, replen need. Weights are on the Allocation Engine tab.</li>
  <li><b>Colour family.</b> A fresh line also sends the other colours of that style that are in this allocation (basket), best colour gap first, if the store has room.</li>
  <li><b>Greedy, best line first.</b> The highest-value line is taken; WH stock (zone, size, pack code) and that store's gaps are reduced, so a second navy SKU gets less credit for the same navy gap.</li>
- <li><b>Hard limits.</b> Own-zone WH first, then the other zone (fallback); category fill ceiling ${D.alloc.fill_ceiling}% of base × ideal mix; no line far beyond the store's DOI cap.</li></ol></div>`;
+ <li><b>Hard limits.</b> Fresh: own-zone WH first, then the other zone (fallback); replen: own zone only; category fill ceiling ${D.alloc.fill_ceiling}% of base × ideal mix (${D.alloc.fill_ceiling_hot}% when the line's metafield sells above its ideal share at the store); no line far beyond the store's DOI cap.</li></ol></div>`;
 const HOW_FRESH=`<div class="how"><b>How the fresh-pool run works (whole fresh pool, store by store)</b><ol>
  <li><b>Fresh pool.</b> Every Shirt / T-shirt in AV_MASTER_HTMBASE with full size options or prepack sets (store_avail.py logic), per zone: loose sizes after buffer, FULL_SIZE_OPTIONS and coded prepacks. A SKU is fresh for a store when the store has no stock and no JIT of it.</li>
  <li><b>Which stores.</b> The stores in scope (filtered stores, one store, or chosen clusters). In <b>Auto</b> a store qualifies only while its <b>fill after JIT + IST</b> is below ${Math.round(D.fresh.fill_budget*100)}% of base stock.</li>
@@ -497,7 +523,7 @@ const HOW_FRESH=`<div class="how"><b>How the fresh-pool run works (whole fresh p
   The budget is split between Shirts and T-shirts by category gap (category base − category net stock), each category capped at ${Math.round(D.fresh.fill_budget*100)}% of its own category base. Manual: give one of units per store (max, optional min), options per store (styles × the store's category depth) or your own fill-rate target %. The category with the bigger delta always gets the bigger share.
   If a store has room overall but no Shirts / T-shirts delta, it is not allocated: you get an alert and can keep it out or force allocate it.</li>
  <li><b>Colour family.</b> When a style goes fresh to a store, its other available colours (same style code, e.g. 4MSS4407-01 / -02) go to that store too — all of them, or up to "Colours per style" (SKU filters), picking the colours the store is shortest of. A style only starts at a store if the budget fits all those colours, so styles go complete; WH stock is still checked per colour.</li>
- <li><b>Pack rules.</b> Fresh only: exactly 2 coded prepacks, else one loose size set (S–XL complete) that uses one full size option of the zone.</li>
+ <li><b>Pack rules.</b> Fresh only: exactly 2 coded prepacks (+ loose XS 1 / XXL 1 when the pack lacks them), else one complete loose set XS1 S2 M3 L3 XL2 XXL1 that uses one full size option of the zone.</li>
  <li><b>Best allocation.</b> Each store × SKU line is valued (expected sell-through + metafield, colour, price, option gaps + store freshness and target need) and the best line is taken first; WH stock, codes and the store's budget and gaps shrink, then the rest are re-valued. It stops when the budget, the pool or the demand runs out.</li></ol></div>`;
 
 // ---------------------------------------------------------------- TAB 1: search, history, basket
@@ -708,7 +734,7 @@ function renderPlacement(){
   <div><b>${out.filter(r=>r.type==='FRESH').length} / ${out.filter(r=>r.type==='REPLEN').length}</b><span>fresh / replen lines</span></div>
   <div><b>${f0(sum(out.map(r=>r.sold)))}</b><span>expected sales in ${D.alloc.days_cover}d</span></div>
   ${ks.map(k=>`<div><b>${f0(byS[k]||0)}</b><span>${K[k][0]}</span></div>`).join('')}</div>
-  ${ruleNote(out)}
+  ${ruleNote(out)}${replenNote(out)}
   ${PEXH&&out.some(r=>r.exhaust)?`<div class="hint" style="margin-top:6px">Exhaust ${PEXH==='prepacks'?'prepacks':'stock'}: ${f0(sum(out.filter(r=>r.exhaust).map(r=>r.units)))} units in ${out.filter(r=>r.exhaust).length} extra lines beyond the fill ceiling (tagged "exhaust").</div>`:''}
   ${noStock.length?`<div class="warn" style="margin-top:6px">No WH stock (loose or prepack): ${noStock.map(k=>K[k][0]).join(', ')}.</div>`:''}
   ${!out.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no WH stock, no projected demand, every store is full (fill ceiling) or no store matches the mode / filters.</div>':''}`;
@@ -945,7 +971,7 @@ function wExplain(){const w=D.weights,f=x=>(+x).toFixed(2);
  <p style="margin:6px 0 0">Store A scores higher, so it gets the shirt first. <b>To change what matters:</b> raise a weight to make that reason count more (e.g. raise "Colour gap closed" to balance colours harder), set it to 0 to ignore it. Only the shares matter: the % next to each box is how much that reason counts out of the total, so raising one automatically lowers the share of all the others. The total does not need to be 1; "Normalise to 1" rescales them if you prefer. If unsure, keep the defaults.</p></div>`}
 wInputs();wExplain();document.getElementById('wReset').onclick=e=>{e.preventDefault();wInputs();if(CUR!==null)renderPlacement()};
 document.getElementById('aCover').value=D.alloc.days_cover;
-const cfgNow=()=>({cover:+document.getElementById('aCover').value||D.alloc.days_cover,fill:D.alloc.fill_ceiling});
+const cfgNow=()=>({cover:+document.getElementById('aCover').value||D.alloc.days_cover,fill:D.alloc.fill_ceiling,fillHot:D.alloc.fill_ceiling_hot||D.alloc.fill_ceiling});
 document.getElementById('aCover').onchange=()=>{if(CUR!==null)renderPlacement()};
 const R={scope:'filtered',store:'',clusters:new Set(),units:'auto',mkind:'units',min:'',max:120,fill:110,cat:'both',force:false,forceRoom:false};
 const budgetSpec=()=>R.units==='auto'?{kind:'auto',force:R.force,forceRoom:R.forceRoom}:{kind:R.mkind,min:R.min,max:R.max,fill:R.fill,force:R.force,forceRoom:R.forceRoom};
@@ -1307,6 +1333,9 @@ function renderRules(){const el=document.getElementById('rulesBox');if(!el)retur
 // Store Health header: how many store rules this store has (hover = list)
 function storeRuleChip(si){const rs=(RULE_BC.get(+S[si][0])||[]).filter(r=>r.type!=='note');if(!rs.length)return '';
  return ` <span class="chip rule" style="font-weight:400" title="${esc(rs.map(r=>ruleText(r)+(r.cat?' ('+r.cat+')':'')+(r.text?' — '+r.text:'')).join('\n'))}">${rs.length} store rule${rs.length>1?'s':''}</span>`}
+// replen held back by the Store_Replen gate (low sell-through, exclusion / discount lists, no own ROS)
+function replenNote(out){const h=out.replenHeld||[];if(!h.length)return '';const c={};h.forEach(x=>c[x.why]=(c[x.why]||0)+1);
+ return `<div class="hint" style="margin-top:6px" title="${esc(h.slice(0,40).map(x=>S[x.si][1]+' · '+K[x.k][0]+': '+RPL_WHY[x.why]).join('\n'))}">Replen held back at ${h.length} store${h.length===1?'':'s'}: ${Object.entries(c).map(([w,n])=>n+' '+RPL_WHY[w]).join(' · ')}.</div>`}
 // summary line for the allocation views: what the store rules changed
 function ruleNote(out){const sk=out.ruleSkips||[];if(!sk.length&&!out.ruleLess)return '';const st=new Set(sk.map(x=>x.si)).size;
  return `<div class="hint" style="margin-top:6px">Store rules: ${sk.length} line${sk.length===1?'':'s'} skipped at ${st} store${st===1?'':'s'}${out.ruleLess?`, ${out.ruleLess} sent at reduced priority / quantity`:''} (see Saved allocations → Store rules).</div>`}
