@@ -17,7 +17,8 @@ import pytz
 
 from engine import config as C, demand, embeddings, health, similarity
 
-DATASETS = ["products", "store_sku", "stores", "ideal_mix", "size_sales", "b2b", "fresh_pool", "pp_codes", "fac_stock"]
+DATASETS = ["products", "store_sku", "stores", "ideal_mix", "size_sales", "b2b", "fresh_pool", "pp_codes", "fac_stock",
+            "replen_inputs"]
 TEMPLATE = Path(__file__).resolve().parent.parent / "web" / "template.html"
 IMG_PREFIX = "https://cdn.shopify.com/s/files/1/0420/7073/7058/files/"
 
@@ -325,6 +326,28 @@ def main():
         if v:
             used[k] = v
 
+    # ---- replen inputs from the Store_Replen pipeline (SRU_RPL_1 own ROS + 60-day size ratios, SRU_RPL_2 remarks,
+    #  exclusion / discount lists). Eligible pairs: [si, k, ros*1000] uint16 + 10 size ratios x 250 uint8;
+    #  held back: [si, k] uint16 + reason uint8 (1 low sell-through, 2 exclusion list, 3 discount SKU, 4 no own ROS)
+    ri = d.get("replen_inputs", pd.DataFrame(columns=["BC", "SKU", "ROS", "RATIO", "REMARK", "EXCL"]))
+    rp_ok, rp_rat, rp_no, rp_why = [], [], [], []
+    for r in ri.itertuples():
+        si, k = st_idx.get(_i(r.BC)), ki.get(str(r.SKU).upper())
+        if si is None or k is None:
+            continue
+        ros = float(r.ROS or 0) if r.ROS == r.ROS else 0.0
+        why = 2 if r.EXCL == 1 else 3 if r.EXCL == 2 else 1 if not r.REMARK else 4 if ros <= 0 else 0
+        if why:
+            rp_no.append((si, k)); rp_why.append(why)
+            continue
+        rat = r.RATIO if isinstance(r.RATIO, list) else json.loads(r.RATIO or "[]")
+        rp_ok.append((si, k, min(int(round(ros * 1000)), 65535), int(r.REMARK)))
+        rp_rat.append([min(int(round(float(x or 0) * 250)), 250) for x in (rat + [0] * 10)[:10]])
+    b64 = lambda a, t: base64.b64encode(np.asarray(a, t).tobytes()).decode() if len(a) else ""
+    replen_pl = {"ok": b64([x[:3] for x in rp_ok], np.uint16), "core": b64([x[3] == 2 for x in rp_ok], np.uint8),
+                 "ratio": b64(rp_rat, np.uint8), "no": b64(rp_no, np.uint16), "why": b64(rp_why, np.uint8)}
+    print("  replen inputs: %d eligible store x SKU, %d held back" % (len(rp_ok), len(rp_no)))
+
     # store had the style before but has no stock / JIT now ("repeat" in store_avail.py): [si, k] uint16 pairs
     zr = store_sku[(store_sku["INV"] + store_sku["JIT"] <= 0) & store_sku["BC"].isin(st_idx) & store_sku["SKU"].isin(ki)]
     rep = np.array([[st_idx[int(b)], ki[s_]] for b, s_ in zip(zr["BC"], zr["SKU"])], np.uint16).reshape(-1, 2)
@@ -365,7 +388,7 @@ def main():
         "newDays": C.NEW_SKU_DAYS, "nudgeDays": C.NUDGE_DAYS, "freshDays": C.FRESH_DAYS,
         "words": list(words), "stores": store_out, "health": health_out, "skus": skus, "nb": nb_out, "nbVis": nb_vis, "nbMeta": nb_meta, "nbW": NB_W,
         "packs": C.PACKS, "pool": {str(k): v for k, v in pool.items()}, "ppCodes": {str(k): v for k, v in used.items()},
-        "fresh": C.FRESH_RUN, "repeat": repeat_b64, "facStock": fac_stock, "ppFac": pp_fac, "calibPct": C.SIM["calibration_percentile"], "stock": stock_b64, "stockW": 19,
+        "fresh": C.FRESH_RUN, "replen": replen_pl, "replenCfg": C.REPLEN, "repeat": repeat_b64, "facStock": fac_stock, "ppFac": pp_fac, "calibPct": C.SIM["calibration_percentile"], "stock": stock_b64, "stockW": 19,
         "nStores": len(st_bc),
         "proj": base64.b64encode(demand.pack_uint8(proj)).decode(),
         "evid": base64.b64encode(ev_packed.tobytes()).decode(), "evidW": int(ev_packed.shape[1]),
