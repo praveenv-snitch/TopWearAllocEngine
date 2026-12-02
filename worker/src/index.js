@@ -11,7 +11,7 @@
 // sets) until meta.blk (ms, 10:00 IST the next day). GET /api/reserved sums the active blocks; deleting releases them.
 const ALLOC_TTL = 35 * 86400;
 const MAX_ALLOC_BYTES = 2 * 1024 * 1024;
-const RULE_TYPES = ["sku", "design", "meta", "colour", "sleeve", "band", "fit", "collar", "material", "less", "note"];
+const RULE_TYPES = ["sku", "design", "meta", "colour", "sleeve", "band", "fit", "collar", "material", "similar", "less", "note"];
 const ID_RE = /^[a-z0-9]{6,32}$/;
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), {
