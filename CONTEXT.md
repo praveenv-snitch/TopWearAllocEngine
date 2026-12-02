@@ -114,3 +114,47 @@ A daily-refreshed dashboard for Shirts + T-shirts offline allocation. Similar SK
   (prepacks: half the packs, min 1) and halves the score of fresh lines. Shown in the allocation summaries, the Store
   Health header chip and the Store rules list. Tests: `tests/smoke_saved.js`.
 - Defaults: metafield gaps vs weighted sales share (MBENCH=sales), price bands / gaps on ASP (PBASIS=asp). Exhaust stock in Where to allocate: None (default) / Exhaust prepacks (sealed packs only, opts.exhaust='prepacks') / Exhaust all.
+
+## Replen = Store_Replen rules (v8)
+- Inputs: `engine/sql/replen_inputs.sql` reads SRU_RPL_1_MARCH_26 (own-SKU ROS, 60-day size ratios), SRU_RPL_2_MARCH_26
+  (replen_remarks: high sell-through / core SKU), EXCLUDE_LIST and final_discount_skus (non-collection). Payload `D.replen`
+  (eligible [si,k,ros*1000] + ratios x250 + core flag; held-back [si,k] + reason) and `D.replenCfg` (config.REPLEN).
+- Eligible only if the store carries the SKU, remarks = high STR or core, not excluded / discounted (exclusions apply to
+  replen only, never fresh), own ROS > 0. Replen uses own ROS only (no similar SKUs).
+- Need per size = ROS x 15 days x SKU 60-day size ratio - (stock + JIT); need > 0 -> max(min, round(need)) with min
+  XS1 S3 M4 L4 XL3 XXL1 3XL+3; caps XS/XXL/3XL+ 3, S-XL 6; no need -> 0 (no top-up, no size-curve fallback).
+- Own-zone WH only; prepacks only if no size goes over its cap; the store must end with 4+ sizes (3+ plus styles);
+  replen lines are never trimmed to fit the room (dropped instead).
+- Fill ceiling (Where to allocate, fresh + replen lines): 120% of base x ideal mix, 140% for a line whose metafield's
+  weighted sales share at the store is above its ideal share (`fill_ceiling_hot`). The fresh run keeps its 110% budget.
+- QC: per-size need = the RPL 3 + RPL 6 formula on 77 / 80 pairs (3 = .5 rounding); SRU_RPL_1's own stock columns differ
+  from the live store stock on many pairs, the engine uses the live store stock (same as the rest of the dashboard).
+
+## Fresh pack rule (v9)
+- Fresh prepack line = exactly 2 coded packs + loose units for the fresh-set sizes the pack does not carry (XS 1, XXL 1;
+  `line.extra`), when the zone has them loose; e.g. 2 x S1 M2 L2 XL1 + XS1 + XXL1 = S2 M4 L4 XL2 + XS1 XXL1 = 14 units.
+  The extra units come out of the loose pool and download as LOOSE rows next to the PREPACK code rows.
+- Fresh loose line = the complete set XS1 S2 M3 L3 XL2 XXL1 (12) or nothing (partial sets are no longer sent).
+- No incomplete fresh lines: a prepack line that lacks XS / XXL and has no loose XS / XXL in the zone is not sent (same as a loose set with a missing size).
+
+## Stock block, toast, red sizes, table filters (v10)
+- Saving an allocation blocks its WH stock until 10:00 IST the next day: `res` {prepack codes, loose units per SKU x zone x
+  size (loose lines + loose sizes added to prepacks), loose fresh sets} stored with the allocation, `meta.blk` = end time.
+  Worker `GET /api/reserved` sums the active blocks; the page loads it on start / after save / after delete and
+  `blockPool()` takes it off the live WH stock of the current refresh in `placementPool` / `freshPool` (all runs).
+  Deleting a saved allocation releases its block; an expired block is ignored. Summary line `blockNote()`.
+- Save shows a toast (5 s, x to close); Saved allocations shows "Inventory blocked · until 10:00 IST, <date>".
+- Prepack lines: loose sizes added to complete the set are red (`szHtml`, `.szx`) with one legend line when present.
+- Allocation tables (fresh run, Where to allocate): filter row (Store / SKU / Cluster / Meta text; Type / Pack / WH /
+  Evidence dropdowns), view only (`wireAllocFilters`).
+
+## Store plan + store order (v11, fresh run)
+- Units (Manual, units / styles): Same for all | Per store (`R.per`). Per-store values and depth live in `PLAN` (si -> {u, d});
+  `storeSpec()` feeds them to `freshBudget` (styles x per-store depth in options mode).
+- Depth per store: `setsOf(si)` = round(depth / 12), min 1, only when edited; a fresh line then sends that many complete sets
+  (loose set x n, 2n prepacks + XS / XXL x n, n full size options). Default depth (DEPT_IDEAL) = 1 set = unchanged behaviour.
+- Store order (`R.order`, `opts.order`): best (score), even (`nLines` per store: every store gets its n-th line before any gets
+  its n+1-th), prio (`opts.rank`: top store fills first). Default priority `prioDefault()` = average rank of base stock, STR and
+  delta; drag rows / arrows set `PRIO`. Lines within a store are still its best gap-filling lines; one shared pool, so no
+  stock is given twice.
+- Store plan panel (`renderPlan`): collapsed by default, opens for Per store / Priority; edited cells highlighted; reset.
