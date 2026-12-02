@@ -92,3 +92,15 @@ Dev shortcuts: `TW_DEV_DATA=.cache/dev/data.pkl` pickles and reuses the Snowflak
 same days (updated with every refresh). A remark on a line becomes a **store rule** (e.g. "Half Sleeve doesn't work here")
 that every later allocation follows. The build mirrors both into `SNITCH_DB.MAPLEMONK.TW_ALLOC_LOG` / `TW_ALLOC_RULES`;
 the CI Snowflake role needs CREATE TABLE on MAPLEMONK for that (otherwise it still works, without the tables).
+
+## Replen rules
+Replen follows the Store_Replen SQL (SRU_RPL_1 / 2 + exclusion and discount lists): only high sell-through or core SKUs,
+own-SKU ROS x 15 days x the SKU's size ratio - stock, minimum per size only when there is a need, max 3 (fringe) / 6 (core)
+per size, own-zone warehouse only, and the store must end with 4+ sizes. Fill ceiling 120% (140% when the metafield sells
+above its ideal share).
+
+Saving an allocation also blocks its warehouse stock (prepacks and loose units) until 10:00 IST the next day, so no other
+allocation gets the same units; deleting the saved allocation releases it.
+
+Fresh run options: units the same for all stores or per store, depth per store (24 = two full sets of a style), and the
+store order — best fit, even spread (stores take turns) or priority (drag to order; default by base stock, STR and delta).
