@@ -26,7 +26,7 @@ td.n,th.n{text-align:right}.scroll{overflow:auto;max-height:560px}
 .modal{position:fixed;inset:0;background:#0006;z-index:50;align-items:center;justify-content:center}.mbox{background:#fff;border-radius:12px;padding:18px;width:min(520px,92vw);box-shadow:0 18px 48px #0004}
 .fl{display:block;margin:8px 0;color:var(--mut);font-size:12px}.fl input{display:block;width:100%;margin-top:3px;color:var(--ink);font-size:13px}
 button.sm{padding:3px 8px;font-size:12px}tr.sel td{background:#eef2ff}.chip.rule{background:#fff4e5;color:#8a4b00}.chip.rule a{color:#8a4b00;text-decoration:none;font-weight:700}
-.szx{color:var(--bad);font-weight:600}
+.szx{color:var(--bad);font-weight:600}.exp button.on{background:var(--acc,#2563eb);color:#fff;border-color:transparent}.exp input[type=date]{padding:2px 4px}
 .plan input.ed{border-color:var(--acc);background:#eef2ff}.plan tr[draggable] .drag{cursor:grab}.plan tr.dragging{opacity:.5}
 .toast{position:fixed;right:18px;bottom:18px;z-index:60;background:#111827;color:#fff;border-radius:10px;padding:12px 38px 12px 14px;max-width:420px;box-shadow:0 12px 32px #0005;font-size:13px}.toast button{position:absolute;right:8px;top:6px;background:none;border:0;color:#cbd5e1;font-size:18px;cursor:pointer}
 .chip.blk{background:#fff4e5;color:#8a4b00;font-weight:600}
@@ -230,17 +230,22 @@ const bandOf=k=>W[K[k][PBASIS==='asp'?46:28]],bandMix=h=>(PBASIS==='asp'?h.bandA
 const RULE_ATTR={design:8,meta:27,colour:10,sleeve:47,band:28,fit:5,collar:4,material:6};
 const RULE_LABEL={sku:"Don't send this SKU",design:"Don't send this design",meta:"Don't send this metafield",colour:"Don't send this colour",
  sleeve:"Don't send this sleeve",band:"Don't send this price band (MRP)",fit:"Don't send this fit",collar:"Don't send this collar",
- material:"Don't send this material",less:'Send less (half)',note:'Note only'};
+ material:"Don't send this material",similar:"Don't send SKUs similar to this one",less:'Send less (half)',note:'Note only'};
 let RULES=(D.rules||[]).slice(),RULE_BC=new Map(),RULES_LIVE=false;
 function indexRules(){RULE_BC=new Map();const now=Date.now()/1000;
  for(const r of RULES){const m=r.meta||r;if(r.exp&&r.exp<now)continue;if(!RULE_BC.has(+m.bc))RULE_BC.set(+m.bc,[]);RULE_BC.get(+m.bc).push({...m,id:r.id,exp:r.exp})}}
 indexRules();
+let KMAP=null;const kOf=c=>{if(!KMAP)KMAP=new Map(K.map((a,i)=>[a[0],i]));const k=KMAP.get(c);return k==null?-1:k};
+// "don't send similar": the SKU itself + its top similar SKUs (same list as the SKU similarity tab)
+const SIM_TOP=10,SIMC=new Map();
+function simSet(code){if(SIMC.has(code))return SIMC.get(code);const k=kOf(code),st=new Set([code]);
+ if(k>=0)neighbours(k,'def').sort((a,b)=>b.final-a.final).slice(0,SIM_TOP).forEach(x=>{if(K[x.k])st.add(K[x.k][0])});SIMC.set(code,st);return st}
 const ruleAttrVal=(type,k)=>type==='sku'?K[k][0]:RULE_ATTR[type]!=null?(W[K[k][RULE_ATTR[type]]]||''):'';
 // -> null, {block:rule} or {less:rule}
 function ruleHit(si,k){const rs=RULE_BC.get(+S[si][0]);if(!rs)return null;const cat=CATS[K[k][1]];let less=null;
  for(const r of rs){if(r.type==='note')continue;if(r.cat&&r.cat!==cat&&r.type!=='sku')continue;
   if(r.type==='less'){if(r.value?ruleAttrVal('design',k)===r.value:r.sku===K[k][0])less=r;continue}
-  if(r.type==='sku'?r.sku===K[k][0]:ruleAttrVal(r.type,k)===r.value)return {block:r}}
+  if(r.type==='sku'?r.sku===K[k][0]:r.type==='similar'?simSet(r.sku).has(K[k][0]):ruleAttrVal(r.type,k)===r.value)return {block:r}}
  return less?{less}:null}
 function storeFactors(si,k){
  const c=K[k][1],h=D.health[si][c];if(!h)return null;
@@ -480,7 +485,7 @@ const ALLOC_TIPS={store:'Store name (excluded: no base stock or unmapped cluster
  ok:'Fulfilment check: ✓ = every unit / pack code on this line was on hand when it was allocated',
  doi:'Days of inventory of THIS SKU at THIS store = stock ÷ projected ROS. "now" = before, "after" = after this allocation',cap:'Store DOI cap: 60 days in KA / DL / HR (WH states), 90 elsewhere'};
 // column filters for an allocation table (view only; KPIs / Download / Save use the whole allocation)
-const AF_COLS={Store:'text',SKU:'text',Cluster:'text',Meta:'text',Type:'sel',Pack:'sel',WH:'sel',Evidence:'sel'};
+const AF_COLS={Store:'text',Rule:'text',Remark:'text',By:'sel',SKU:'text',Category:'sel',Cluster:'text',Meta:'text','Design / meta':'text',Colour:'sel',Sleeve:'sel',Type:'sel',Pack:'sel',WH:'sel',Evidence:'sel'};
 const afNorm=(col,t)=>col==='Type'?t.split(/\s|·/)[0]:col==='Pack'?(/PP/.test(t)?'Prepack':'Loose'):col==='WH'?t.replace(/\(fallback\)/,'').trim():t.trim();
 function wireAllocFilters(el){const tbl=el.querySelector('table');if(!tbl)return;const ths=[...tbl.tHead.rows[0].cells],rows=[...tbl.tBodies[0].rows];
  const idx={};ths.forEach((th,i)=>{const n=th.textContent.trim();if(AF_COLS[n])idx[n]=i});if(!Object.keys(idx).length)return;
@@ -499,11 +504,11 @@ function wireAllocFilters(el){const tbl=el.querySelector('table');if(!tbl)return
  fr.querySelectorAll('input').forEach(x=>x.oninput=apply);fr.querySelectorAll('select').forEach(x=>x.onchange=apply)}
 function allocTable(out,limit){
  const shown=out.slice(0,limit||2000);
- return `${out.some(r=>r.packType==='PREPACK'&&(r.extra||[]).some(v=>v))?'<div class="hint" style="margin:2px 0 6px"><span class="szx">Sizes in red</span> are loose units added to the prepacks to complete the size set.</div>':''}<table><thead><tr>${th('Store',ALLOC_TIPS.store)}${th('Cluster')}${th('SKU',ALLOC_TIPS.sku)}${th('Colour')}${th('Meta',ALLOC_TIPS.meta)}${th('MRP','','n')}${th('Type',ALLOC_TIPS.type)}${th('Pack',ALLOC_TIPS.pack)}
+ return `${out.some(r=>r.packType==='PREPACK'&&(r.extra||[]).some(v=>v))?'<div class="hint" style="margin:2px 0 6px"><span class="szx">Sizes in red</span> are loose units added to the prepacks to complete the size set.</div>':''}<table><thead><tr>${th('Store',ALLOC_TIPS.store)}${th('Cluster')}${th('SKU',ALLOC_TIPS.sku)}${th('Category')}${th('Colour')}${th('Meta',ALLOC_TIPS.meta)}${th('MRP','','n')}${th('Type',ALLOC_TIPS.type)}${th('Pack',ALLOC_TIPS.pack)}
  ${th('Units',ALLOC_TIPS.units,'n')}${th('Sizes',ALLOC_TIPS.sizes)}${th('Prepack codes',ALLOC_TIPS.codes)}${th('WH',ALLOC_TIPS.wh)}${th('WH avail before → after',ALLOC_TIPS.avail,'n')}${th('OK',ALLOC_TIPS.ok)}${th('Score',ALLOC_TIPS.score,'n')}${th('Proj ROS',ALLOC_TIPS.proj,'n')}${th('Proj 30d',ALLOC_TIPS.p30,'n')}
  ${th('Evidence',ALLOC_TIPS.ev)}${th('Have',ALLOC_TIPS.have,'n')}${th('DOI now → after',ALLOC_TIPS.doi,'n')}${th('DOI cap',ALLOC_TIPS.cap,'n')}${th('Store fill',ALLOC_TIPS.fill,'n')}${th('Store STR',ALLOC_TIPS.str,'n')}
  ${th('Mix gap',ALLOC_TIPS.mix,'n')}${th('Colour gap',ALLOC_TIPS.col,'n')}${th('Price gap',ALLOC_TIPS.price,'n')}${th('Sleeve gap',ALLOC_TIPS.slv,'n')}${th('Size gap closed',ALLOC_TIPS.size,'n')}${th('Cluster sell.',ALLOC_TIPS.clus,'n')}</tr></thead><tbody>${shown.map(r=>{const a=K[r.k],s=S[r.si],h=r.f.h;
- return `<tr><td>${esc(s[1])}</td><td>${esc(s[6])}</td><td><a href="#" class="skuhov" data-k="${r.k}" onclick="showSku('${a[0]}');return false">${a[0]}</a></td><td>${esc(W[a[10]])}</td><td>${esc(W[a[27]])}</td><td class="n">${f0(a[13])}</td>
+ return `<tr><td>${esc(s[1])}</td><td>${esc(s[6])}</td><td><a href="#" class="skuhov" data-k="${r.k}" onclick="showSku('${a[0]}');return false">${a[0]}</a></td><td>${esc(CATS[a[1]])}</td><td>${esc(W[a[10]])}</td><td>${esc(W[a[27]])}</td><td class="n">${f0(a[13])}</td>
  <td title="${r.type==='FRESH'?(REPEAT.has(r.si*K.length+r.k)?'Store carried this style before and has none now':'Store never carried this style'):'Store carries the style now'}">${r.type}${r.type==='FRESH'&&REPEAT.has(r.si*K.length+r.k)?' <span class="mut">· repeat</span>':''}${r.exhaust?' <span class="chip" title="Sent in the exhaust-stock pass (budget lifted)">exhaust</span>':''}${r.family?' <span class="chip" title="Sent as another colour of a style already going to this store (colour-family rule)">colour family</span>':''}</td><td>${r.packType==='PREPACK'?r.packs+' × PP'+r.depth:'loose'}</td><td class="n"><b>${r.units}</b></td><td class="sz">${szHtml(r)}</td><td class="sz">${r.codes&&r.codes.length?r.codes.map(esc).join('<br>'):'–'}</td>
  <td>${r.z?'South':'North'}${r.fallback?' <span class="warn">(fallback)</span>':''}</td><td class="n" data-v="${r.availAfter}">${f0(r.availBefore)} → ${f0(r.availAfter)}</td><td class="${r.ok?'good':'bad'}">${r.ok?'✓':'✗'}</td><td class="n">${f2(r.s)}</td><td class="n">${f2(r.f.p)}</td><td class="n">${f1(r.f.p*30)}</td>
  <td class="mut" title="${esc(EVTIP[r.f.ev])}">${EVTXT[r.f.ev]}</td><td class="n">${r.have}</td><td class="n" data-v="${r.doiAfter}">${r.doiNow<0?'–':f0(r.doiNow)} → ${r.doiAfter<0?'–':f0(r.doiAfter)}</td><td class="n">${s[10]}</td>
@@ -1389,14 +1394,14 @@ async function openSaved(id){SEL=id;renderSaved();const el=document.getElementBy
    <div class="grow"><h3>By evidence <span class="mut" style="text-transform:none">(where the projection is weakest)</span></h3>${aggTable(agg(L,l=>EVN[l.ev]||'–').sort((p,q)=>q.units-p.units),'Evidence')}</div></div>
   <h3>Lines &amp; remarks <span class="mut" style="text-transform:none">— a remark becomes a store rule the engine follows next time</span></h3>
   <div class="scroll" id="savedLines" style="max-height:460px">${linesTable(L,id)}</div></div>`;
- sortable(document.getElementById('savedLines'))}
-function linesTable(L,id){return `<table class="mini2"><thead><tr><th>Store</th><th>SKU</th><th>Type</th><th>Design / meta</th><th>Colour</th><th>Sleeve</th><th class="n">Sent</th><th class="n">Sold</th><th class="n">Projected</th><th class="n">Actual vs proj.</th><th>Evidence</th><th>Remarks / rules</th></tr></thead><tbody>${
- L.map((l,i)=>`<tr data-i="${i}"><td>${esc(l.store)}</td><td><b>${esc(l.sku)}</b></td><td>${l.type}</td><td>${esc(l.design)}${l.meta&&l.meta!==l.design?' <span class="mut">'+esc(l.meta)+'</span>':''}</td><td>${esc(l.colour)}</td><td>${esc(l.sleeve)}</td>
+ sortable(document.getElementById('savedLines'));wireAllocFilters(document.getElementById('savedLines'))}
+function linesTable(L,id){return `<table class="mini2"><thead><tr><th>Store</th><th>SKU</th><th>Category</th><th>Type</th><th>Design / meta</th><th>Colour</th><th>Sleeve</th><th class="n">Sent</th><th class="n">Sold</th><th class="n">Projected</th><th class="n">Actual vs proj.</th><th>Evidence</th><th>Remarks / rules</th></tr></thead><tbody>${
+ L.map((l,i)=>`<tr data-i="${i}"><td>${esc(l.store)}</td><td><b>${kOf(l.sku)>=0?`<a href="#" class="skuhov" data-k="${kOf(l.sku)}" onclick="showSku('${esc(l.sku)}');return false">${esc(l.sku)}</a>`:esc(l.sku)}</b></td><td>${esc(l.cat||'')}</td><td>${l.type}</td><td>${esc(l.design)}${l.meta&&l.meta!==l.design?' <span class="mut">'+esc(l.meta)+'</span>':''}</td><td>${esc(l.colour)}</td><td>${esc(l.sleeve)}</td>
  <td class="n">${l.units}</td><td class="n">${f0(l.sold)}</td><td class="n">${f1(l.proj)}</td><td class="n">${acc(l.sold,l.proj)}</td><td class="mut">${EVN[l.ev]||''}</td>
  <td class="rm">${ruleChips(l)} <a href="#" onclick="remarkForm('${id}',${i});return false">+ remark</a></td></tr>`).join('')}</tbody></table>`}
-const ruleMatches=(r,l)=>+r.bc===+l.bc&&(r.type==='sku'?r.sku===l.sku:r.type==='less'?(r.value?l.design===r.value:r.sku===l.sku):r.type==='note'?r.sku===l.sku:(!r.cat||r.cat===l.cat)&&l[r.type]===r.value);
+const ruleMatches=(r,l)=>+r.bc===+l.bc&&(r.type==='sku'?r.sku===l.sku:r.type==='similar'?simSet(r.sku).has(l.sku):r.type==='less'?(r.value?l.design===r.value:r.sku===l.sku):r.type==='note'?r.sku===l.sku:(!r.cat||r.cat===l.cat)&&l[r.type]===r.value);
 function ruleChips(l){return (RULE_BC.get(+l.bc)||[]).filter(r=>ruleMatches(r,l)).map(r=>`<span class="chip rule" title="${esc((r.text||'')+(r.by?' — '+r.by:''))}">${esc(ruleText(r))}${r.id?` <a href="#" onclick="delRule('${r.id}');return false" title="Remove rule">×</a>`:''}</span>`).join('')}
-const ruleText=r=>r.type==='sku'?"Don't send "+r.sku:r.type==='less'?'Send less'+(r.value?': '+r.value:' '+r.sku):r.type==='note'?'Note: '+(r.text||'').slice(0,40):RULE_LABEL[r.type].replace('this ','')+': '+r.value;
+const ruleText=r=>r.type==='sku'?"Don't send "+r.sku:r.type==='similar'?"Don't send similar to "+r.sku:r.type==='less'?'Send less'+(r.value?': '+r.value:' '+r.sku):r.type==='note'?'Note: '+(r.text||'').slice(0,40):RULE_LABEL[r.type].replace('this ','')+': '+r.value;
 // free text -> suggested rule type (the merchandiser confirms)
 function suggestType(t){t=(t||'').toLowerCase();
  if(/\b(less|reduce|lower|too many|too much|fewer|half (the )?qty|half quantity)\b/.test(t))return 'less';
@@ -1411,19 +1416,24 @@ function suggestType(t){t=(t||'').toLowerCase();
  return 'note'}
 function remarkForm(id,i){const a=CACHE.get(id),l=a&&perfCalc(a,id).lines[i];if(!l)return;const tb=document.querySelector('#savedLines tbody');
  tb.querySelectorAll('tr.rf').forEach(x=>x.remove());const tr=document.createElement('tr');tr.className='rf';
- const opt=(t)=>{const v=t==='sku'||t==='note'?'':t==='less'?'':l[t];return `<option value="${t}">${esc(RULE_LABEL[t])}${t==='sku'?' — '+esc(l.sku):t==='less'?' — '+esc(l.sku):v?' — '+esc(v):''}</option>`};
- tr.innerHTML=`<td colspan="12" style="background:#f8fafc;white-space:normal"><div class="bar2" style="gap:8px;flex-wrap:wrap"><b>${esc(l.store)}</b>
+ const opt=(t)=>{const v=t==='sku'||t==='similar'||t==='note'?'':t==='less'?'':l[t];return `<option value="${t}">${esc(RULE_LABEL[t])}${t==='sku'||t==='similar'?' — '+esc(l.sku):t==='less'?' — '+esc(l.sku):v?' — '+esc(v):''}</option>`};
+ tr.innerHTML=`<td colspan="13" style="background:#f8fafc;white-space:normal"><div class="bar2" style="gap:8px;flex-wrap:wrap"><b>${esc(l.store)}</b>
   <input id="rmText" placeholder="Remark, e.g. half sleeve doesn't work here" style="min-width:300px" maxlength="250">
-  <select id="rmType">${['sku','design','meta','colour','sleeve','fit','collar','material','band','less','note'].filter(t=>t==='sku'||t==='less'||t==='note'||l[t]).map(opt).join('')}</select>
-  <select id="rmDays" title="How long the rule applies"><option value="90">for 90 days</option><option value="30">for 30 days</option><option value="0">until removed</option></select>
+  <select id="rmType">${['sku','similar','design','meta','colour','sleeve','fit','collar','material','band','less','note'].filter(t=>t==='sku'||t==='similar'||t==='less'||t==='note'||l[t]).map(opt).join('')}</select>
+  <span class="exp" title="How long the rule applies">Until <input type="date" id="rmDate"> <span class="mut">or</span> ${[['7','1 week'],['30','1 month'],['90','90 days'],['0','Until removed']].map(([d,t])=>`<button type="button" class="b sm" data-d="${d}">${t}</button>`).join('')} <b id="rmExp"></b></span>
   <button class="b p" id="rmSave">Save remark</button><button class="b" id="rmCancel">Cancel</button><span class="mut" id="rmMsg"></span></div>
-  <div class="hint" style="margin-top:4px">The rule applies to <b>${esc(l.store)}</b> only${l.cat?' and '+esc(l.cat):''}. "Don't send" rules skip matching lines in every future allocation (the stock goes to the next best store); "Send less" halves replen quantities and sends fresh lines later. "Note only" is kept with the allocation and has no effect.</div></td>`;
+  <div class="hint" style="margin-top:4px">The rule applies to <b>${esc(l.store)}</b> only${l.cat?' and '+esc(l.cat):''}. "Don't send" rules skip matching lines in every future allocation (the stock goes to the next best store); "Don't send similar" also skips the ${SIM_TOP} SKUs most similar to ${esc(l.sku)} (SKU similarity list). "Send less" halves replen quantities and sends fresh lines later. "Note only" is kept with the allocation and has no effect.</div></td>`;
  tb.querySelector(`tr[data-i="${i}"]`).after(tr);const tx=tr.querySelector('#rmText'),ty=tr.querySelector('#rmType');let touched=false;
- ty.onchange=()=>touched=true;tx.oninput=()=>{if(!touched){const s=suggestType(tx.value);if([...ty.options].some(o=>o.value===s))ty.value=s}};
+ ty.onchange=()=>touched=true;let EXPD=90;const dIn=tr.querySelector('#rmDate'),xb=tr.querySelector('#rmExp'),today=new Date(Date.now()+19800e3).toISOString().slice(0,10);
+ dIn.min=today;const setExp=(d,lab)=>{EXPD=d;tr.querySelectorAll('.exp button').forEach(b=>b.classList.toggle('on',b===lab));
+  xb.textContent=d>0?'→ '+new Date(Date.now()+19800e3+d*864e5).toISOString().slice(0,10)+` (${d} day${d===1?'':'s'})`:'→ until removed';if(lab||d<=0)dIn.value=''};
+ tr.querySelectorAll('.exp button').forEach(b=>b.onclick=()=>setExp(+b.dataset.d,b));
+ dIn.onchange=()=>{if(!dIn.value)return;const d=Math.max(1,Math.round((Date.parse(dIn.value)-Date.parse(today))/864e5));setExp(d,null);dIn.blur()};
+ setExp(90,tr.querySelector('.exp button[data-d="90"]'));tx.oninput=()=>{if(!touched){const s=suggestType(tx.value);if([...ty.options].some(o=>o.value===s))ty.value=s}};
  tr.querySelector('#rmCancel').onclick=()=>tr.remove();
- tr.querySelector('#rmSave').onclick=async()=>{const t=ty.value,v=t==='sku'||t==='note'?'':t==='less'?'':l[t],msg=tr.querySelector('#rmMsg');
+ tr.querySelector('#rmSave').onclick=async()=>{const t=ty.value,v=t==='sku'||t==='similar'||t==='note'?'':t==='less'?'':l[t],msg=tr.querySelector('#rmMsg');
   if(t==='note'&&!tx.value.trim()){msg.textContent='Write the note.';return}
-  const body={bc:l.bc,type:t,value:v,sku:l.sku,cat:t==='sku'?'':l.cat,text:tx.value.trim(),by:LS.get('tw_by',''),alloc:id,store:l.store,days:+tr.querySelector('#rmDays').value};
+  const body={bc:l.bc,type:t,value:v,sku:l.sku,cat:t==='sku'||t==='similar'?'':l.cat,text:tx.value.trim(),by:LS.get('tw_by',''),alloc:id,store:l.store,days:EXPD};
   msg.textContent='Saving…';try{const r=await api('rules',{method:'POST',body:JSON.stringify(body)});RULES.push({id:r.id,meta:r.meta,exp:r.exp});indexRules();
    tr.remove();document.querySelector(`#savedLines tr[data-i="${i}"] td.rm`).innerHTML=ruleChips(l)+` <a href="#" onclick="remarkForm('${id}',${i});return false">+ remark</a>`;renderRules()}
   catch(e){msg.textContent='Not saved: '+e.message}};tx.focus()}
@@ -1433,10 +1443,10 @@ let RQ='';
 function renderRules(){const el=document.getElementById('rulesBox');if(!el)return;const q=RQ.trim().toLowerCase(),now=Date.now()/1000;
  const rs=RULES.map(r=>({id:r.id,exp:r.exp,...(r.meta||r)})).filter(r=>!(r.exp&&r.exp<now)).filter(r=>!q||[r.store,r.bc,r.sku,r.value,r.text,r.by,RULE_LABEL[r.type]].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.created||0)-(a.created||0));
  document.getElementById('rulesCount').textContent=`${rs.length} rule${rs.length===1?'':'s'}${RULES_LIVE?'':' (from the last refresh — live list unavailable)'}`;
- el.innerHTML=!rs.length?'<div class="mut" style="padding:8px 0">No store rules yet. Add a remark on a line of a saved allocation.</div>':`<table class="mini2"><thead><tr><th>Store</th><th class="n">BC</th><th>Rule</th><th>Category</th><th>Remark</th><th>By</th><th>Added</th><th>Expires</th><th></th></tr></thead><tbody>${
- rs.map(r=>`<tr><td>${esc(r.store||'')}</td><td class="n">${r.bc}</td><td><b>${esc(ruleText(r))}</b></td><td>${esc(r.cat||'all')}</td><td style="white-space:normal;max-width:340px">${esc(r.text||'')}</td><td>${esc(r.by||'')}</td>
+ el.innerHTML=!rs.length?'<div class="mut" style="padding:8px 0">No store rules yet. Add a remark on a line of a saved allocation.</div>':`<table class="mini2"><thead><tr><th>Store</th><th class="n">BC</th><th>SKU</th><th>Rule</th><th>Category</th><th>Remark</th><th>By</th><th>Added</th><th>Expires</th><th></th></tr></thead><tbody>${
+ rs.map(r=>`<tr><td>${esc(r.store||'')}</td><td class="n">${r.bc}</td><td>${r.sku&&kOf(r.sku)>=0?`<a href="#" class="skuhov" data-k="${kOf(r.sku)}" onclick="showSku('${esc(r.sku)}');return false">${esc(r.sku)}</a>`:esc(r.sku||'')}</td><td><b>${esc(ruleText(r))}</b></td><td>${esc(r.cat||'all')}</td><td style="white-space:normal;max-width:340px">${esc(r.text||'')}</td><td>${esc(r.by||'')}</td>
  <td class="mut">${r.created?new Date(r.created).toISOString().slice(0,10):''}</td><td class="mut">${r.exp?new Date(r.exp*1000).toISOString().slice(0,10):'never'}</td><td>${r.id?`<button class="b sm" onclick="delRule('${r.id}')">Remove</button>`:''}</td></tr>`).join('')}</tbody></table>`;
- sortable(el)}
+ sortable(el);wireAllocFilters(el)}
 // Store Health header: how many store rules this store has (hover = list)
 function storeRuleChip(si){const rs=(RULE_BC.get(+S[si][0])||[]).filter(r=>r.type!=='note');if(!rs.length)return '';
  return ` <span class="chip rule" style="font-weight:400" title="${esc(rs.map(r=>ruleText(r)+(r.cat?' ('+r.cat+')':'')+(r.text?' — '+r.text:'')).join('\n'))}">${rs.length} store rule${rs.length>1?'s':''}</span>`}
