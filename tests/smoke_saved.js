@@ -98,9 +98,17 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   ev(`remarkForm('${sid}',${li})`);
   const tx = $('rmText'); tx.value = L.sleeve.toLowerCase() + " sleeve doesn't work here"; tx.dispatchEvent(new w.Event('input'));
   ok($('rmType').value === 'sleeve', 'free text suggests the sleeve rule (got ' + $('rmType').value + ')');
+  // expiry: shortcut buttons + date picker
+  const eb = [...d.querySelectorAll('.exp button')];
+  ok(eb.length === 4 && eb.find(x => x.dataset.d === '90').classList.contains('on') && /90 days/.test($('rmExp').textContent), 'expiry defaults to 90 days');
+  eb.find(x => x.dataset.d === '7').click(); ok(/7 days/.test($('rmExp').textContent), '1 week shortcut');
+  eb.find(x => x.dataset.d === '0').click(); ok(/until removed/.test($('rmExp').textContent), 'until removed shortcut');
+  { const t = new Date(Date.now() + 19800e3 + 45 * 864e5).toISOString().slice(0, 10); $('rmDate').value = t; $('rmDate').dispatchEvent(new w.Event('change'));
+    ok(/45 days/.test($('rmExp').textContent) && !eb.some(x => x.classList.contains('on')), 'date picker sets 45 days'); }
+  ok(d.querySelector('#savedLines thead tr.fr select[data-c="Category"]') && d.querySelector('#savedLines tbody .skuhov'), 'saved lines: SKU hover + Category filter');
   $('rmSave').click(); await tick(30);
   const rk = [...store.keys()].filter(k => k.startsWith('rule:'));
-  ok(rk.length === 1 && store.get(rk[0]).meta.type === 'sleeve' && store.get(rk[0]).meta.value === L.sleeve && store.get(rk[0]).exp, 'rule stored with expiry');
+  ok(rk.length === 1 && store.get(rk[0]).meta.type === 'sleeve' && store.get(rk[0]).meta.value === L.sleeve && store.get(rk[0]).exp && Math.abs(store.get(rk[0]).exp - Date.now() / 1000 - 45 * 86400) < 86400 * 1.1, 'rule stored with the picked expiry');
   ok(d.querySelectorAll('#savedLines .chip.rule').length >= 1 && d.querySelectorAll('#rulesBox tbody tr').length === 1, 'rule shown on the line and in Store rules');
   const si = ev(`S.findIndex(s=>s[0]===${L.bc})`);
   const chk = JSON.parse(ev(`(()=>{const ks=[...Array(K.length).keys()].filter(k=>CATS[K[k][1]]==='${L.cat}'&&W[K[k][47]]==='${L.sleeve}'&&poolTot(k)>0).slice(0,60);
@@ -120,6 +128,12 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
     ev(`RULES.push({id:'t1',meta:{bc:${L.bc},type:'sku',sku:K[${k2}][0]}});indexRules()`);
     ok(ev(`allocate([${k2}],[${si}],'auto',cfgNow(),weights(),{}).length`) === 0, "don't-send-SKU rule");
     ev(`RULES=RULES.filter(r=>r.id!=='t1');indexRules()`);
+    const sim = JSON.parse(ev(`JSON.stringify([...simSet(K[${k2}][0])])`));
+    ev(`RULES.push({id:'t2',meta:{bc:${L.bc},type:'similar',sku:K[${k2}][0]}});indexRules()`);
+    const simOut = JSON.parse(ev(`JSON.stringify(allocate([...Array(K.length).keys()].filter(k=>poolTot(k)>0),[${si}],'auto',cfgNow(),weights(),{}).map(r=>K[r.k][0]))`));
+    ok(sim.length > 1 && !simOut.some(c => sim.includes(c)), "don't-send-similar rule skips the SKU and its " + (sim.length - 1) + ' similar SKUs');
+    console.log('  similar rule: blocked', sim.length, 'SKUs; store got', simOut.length, 'other lines');
+    ev(`RULES=RULES.filter(r=>r.id!=='t2');indexRules()`);
     ok(ev(`allocate([${k2}],[${si}],'auto',cfgNow(),weights(),{}).length`) > 0, 'line back once the rule is removed');
   }
   const kr = ev(`(()=>{for(let k=0;k<K.length;k++){if(poolTot(k)<30)continue;for(let s=0;s<NS;s++){if(!STOCK[s*K.length+k])continue;const o=allocate([k],[s],'replen',cfgNow(),weights(),{});if(o.length&&o[0].packType==='LOOSE'&&o[0].units>=4)return [k,s,o[0].units]}}return null})()`);
