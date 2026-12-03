@@ -23,6 +23,8 @@ th{font-size:11px;color:var(--mut);text-transform:uppercase;position:sticky;top:
 td.n,th.n{text-align:right}.scroll{overflow:auto;max-height:560px}
 .kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
 .kpi div{background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:8px}.kpi b{display:block;font-size:17px}.kpi span{color:var(--mut);font-size:11px}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #94a3b8;color:#475569;font:600 11px/1 Georgia,serif;font-style:italic;cursor:pointer;background:#fff;margin-left:4px;vertical-align:middle;padding:0}.ibtn:hover{background:#eef2ff;border-color:#6366f1;color:#4338ca}
+#infoB table{margin:8px 0}#infoB p{margin:6px 0}
 .modal{position:fixed;inset:0;background:#0006;z-index:50;align-items:center;justify-content:center}.mbox{background:#fff;border-radius:12px;padding:18px;width:min(520px,92vw);box-shadow:0 18px 48px #0004}
 .fl{display:block;margin:8px 0;color:var(--mut);font-size:12px}.fl input{display:block;width:100%;margin-top:3px;color:var(--ink);font-size:13px}
 button.sm{padding:3px 8px;font-size:12px}tr.sel td{background:#eef2ff}.chip.rule{background:#fff4e5;color:#8a4b00}.chip.rule a{color:#8a4b00;text-decoration:none;font-weight:700}
@@ -162,6 +164,7 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
   <span class="bar2"><input id="rulesQ" placeholder="Search store, SKU, value, remark" style="min-width:260px"><span class="hint" id="rulesCount"></span></span></div>
   <div class="scroll" id="rulesBox" style="max-height:380px;margin-top:8px"></div></div>
 </section>
+<div id="infoDlg" class="modal" style="display:none" onclick="if(event.target===this)closeInfo()"><div class="mbox" style="width:min(600px,94vw)"><div class="bar2" style="justify-content:space-between"><h2 id="infoT" style="margin:0"></h2><button class="b sm" onclick="closeInfo()" title="Close (Esc)">✕</button></div><div id="infoB" style="margin-top:10px"></div></div></div>
 <div id="saveDlg" class="modal" style="display:none"><div class="mbox"><h2>Save allocation</h2>
  <label class="fl">Name<input id="svName" maxlength="120"></label><label class="fl">Saved by<input id="svBy" maxlength="40" placeholder="your name (optional)"></label>
  <div class="mut" id="svSum" style="margin:6px 0"></div><div class="hint">Saved for 35 days, then deleted automatically. The file you download from Saved allocations is exactly this allocation.</div>
@@ -385,7 +388,30 @@ function lineValue(f,line,type,g,w,maxStr,k,si){
 //  opts.maxColours -> colour-family rule: when a FRESH line of a style goes to a store, the other available colours of the
 //                  same style (in the SKU set) go with it, up to maxColours per style per store (Infinity = all), picked by
 //                  the store's colour gap. Family colours skip the demand bar and DOI check but never the budget / WH stock.
-function allocate(ks,sts,mode,cfg,w,opts){
+// min units per store per warehouse: a store x WH below the minimum is dropped and the run repeated, so the freed
+// stock goes to other stores (repeat until every store x WH in the file has >= the minimum)
+const INFO={order:()=>['Store order — who gets stock first',`<p>All three use the same scores, stock and rules. They only differ in <b>which store is served next</b>.</p>
+<p class="mut">Example: 4 new styles, 12 units each (48 units), 4 stores. A scores best, D lowest. Each store has room for 3 styles.</p>
+<table class="mini2"><thead><tr><th>Order</th><th class="n">A</th><th class="n">B</th><th class="n">C</th><th class="n">D</th><th>In short</th></tr></thead><tbody>
+<tr><td><b>Best fit</b></td><td class="n">3</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td>Each style goes where it scores best. Most expected sales.</td></tr>
+<tr><td><b>Even spread</b></td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td>Stores take turns: everyone gets a 1st style before anyone gets a 2nd. Widest reach.</td></tr>
+<tr><td><b>Priority</b></td><td class="n" colspan="4" style="text-align:center">your rank, e.g. C → A → D → B: C takes 3, A gets 1</td><td>Top-ranked store fills up first, the next gets what is left.</td></tr></tbody></table>
+<p><b>When to use:</b> Best fit when stock is enough · Even spread when stock is scarce and you want many stores to get the new styles · Priority for a launch, event or flagship store.</p>
+<p class="mut">In every mode newer WH inwards go first, a store never gets the same unit twice, and a store × warehouse below the minimum (${MIN_SW()} units) is dropped and its stock goes to the next store.</p>`]};
+function openInfo(key){const [t,b]=INFO[key]();document.getElementById('infoT').textContent=t;document.getElementById('infoB').innerHTML=b;document.getElementById('infoDlg').style.display='flex'}
+function closeInfo(){document.getElementById('infoDlg').style.display='none'}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInfo()});
+const ibtn=key=>`<button type="button" class="ibtn" title="What is this?" onclick="openInfo('${key}')">i</button>`;
+const MIN_SW=()=>(D.alloc&&D.alloc.min_store_wh)||15;
+function allocate(ks,sts,mode,cfg,w,opts){opts=opts||{};const min=opts.minSW!=null?opts.minSW:MIN_SW(),ban=new Set(),whHeld=[];let out;
+ for(let it=0;it<8;it++){out=allocate1(ks,sts,mode,cfg,w,{...opts,banSW:ban});if(!(min>0))break;
+  const u=new Map();for(const r of out){const key=r.si*2+r.z;u.set(key,(u.get(key)||0)+r.units)}
+  const low=[...u].filter(([,v])=>v<min);if(!low.length)break;
+  for(const [key,v] of low){ban.add(key);whHeld.push({si:key>>1,z:key&1,units:v})}}
+ if(min>0){const u=new Map();for(const r of out)u.set(r.si*2+r.z,(u.get(r.si*2+r.z)||0)+r.units);     // safety: never ship a store x WH below the minimum
+  const keep=out.filter(r=>u.get(r.si*2+r.z)>=min);if(keep.length<out.length){for(const k of ['ruleSkips','replenHeld','ruleLess'])keep[k]=out[k];out=keep}}
+ out.whHeld=whHeld;out.minSW=min;return out}
+function allocate1(ks,sts,mode,cfg,w,opts){
  opts=opts||{};
  let EXH=false;const exPP=opts.exhaust==='prepacks';   // EXH = exhaust pass running
  const ceil=(cfg.fill||120)/100,ceilHot=(cfg.fillHot||cfg.fill||120)/100,G=newGapState(),pools=new Map(),out=[];
@@ -414,7 +440,7 @@ function allocate(ks,sts,mode,cfg,w,opts){
  const maxC=opts.maxColours==null?Infinity:opts.maxColours,famSent=new Map(),ksSet=new Set(ks);
  const famFull=(si,k)=>{const st=famSent.get(si+'|'+famOf(k));return st&&!st.has(k)&&st.size>=maxC};
  const taken=new Set();        // one line per store x SKU (a family colour is never picked again by the greedy pass)
- const evalC=x=>{if(taken.has(x.si*K.length+x.k))return null;const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return null;if(x.type==='FRESH'&&famFull(x.si,x.k))return null;const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,cfg);if(!line)return null;
+ const evalC=x=>{if(taken.has(x.si*K.length+x.k))return null;const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return null;if(x.type==='FRESH'&&famFull(x.si,x.k))return null;const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,cfg);if(!line||opts.banSW&&opts.banSW.has(x.si*2+line.z))return null;
   if(EXH&&exPP&&line.packType!=='PREPACK')return null;                      // exhaust prepacks only: loose stays in the WH
   if(x.less&&x.type==='REPLEN'){if(line.packType==='PREPACK'){if(line.packs>1){const n=Math.ceil(line.packs/2),r=D.packs.prepack[String(line.depth)];line.packs=n;line.split=r.map(v=>v*n);line.units=n*line.depth}}
    else{line.split=line.split.map(v=>Math.ceil(v/2));line.units=sum(line.split)}}            // store rule "send less": half the replen line
@@ -431,7 +457,10 @@ function allocate(ks,sts,mode,cfg,w,opts){
    if(need>room)return null}
   const val=lineValue(x.f,line,x.type,g,w,maxStr,x.k,x.si);if(x.less)val.s*=0.5;return {line,val}};
  // store order: 'even' = every store gets its n-th line before any store its (n+1)-th; 'prio' = stores in rank order
- const nLines=new Map(),keyOf=(x,s)=>opts.order==='even'?s-(nLines.get(x.si)||0)*1e6:opts.order==='prio'&&opts.rank?s-(opts.rank.has(x.si)?opts.rank.get(x.si):1e3)*1e6:s;
+ // opts.newFirst: newer WH inwards go first (inward age in days), the score breaks ties within the same day
+ const inwAge=new Map(),ageOf=k=>{if(!inwAge.has(k)){const d=daysSince(K[k][29]);inwAge.set(k,d<0?999:Math.min(d,999))}return inwAge.get(k)};
+ const sc=(x,s)=>opts.newFirst?Math.min(s,99)-ageOf(x.k)*100:s;
+ const nLines=new Map(),keyOf=(x,s)=>opts.order==='even'?sc(x,s)-(nLines.get(x.si)||0)*1e6:opts.order==='prio'&&opts.rank?sc(x,s)-(opts.rank.has(x.si)?opts.rank.get(x.si):1e3)*1e6:sc(x,s);
  for(const x of cand){const e=evalC(x);if(e){x.v=keyOf(x,e.val.s);push(x)}}
 
  const commit=(x,e)=>{taken.add(x.si*K.length+x.k);nLines.set(x.si,(nLines.get(x.si)||0)+1);const {line,val}=e,pool=poolOf(x.k),g=gaps(x.si,x.f.c),before=poolUnits(pool,line.z);
@@ -504,11 +533,11 @@ function wireAllocFilters(el){const tbl=el.querySelector('table');if(!tbl)return
  fr.querySelectorAll('input').forEach(x=>x.oninput=apply);fr.querySelectorAll('select').forEach(x=>x.onchange=apply)}
 function allocTable(out,limit){
  const shown=out.slice(0,limit||2000);
- return `${out.some(r=>r.packType==='PREPACK'&&(r.extra||[]).some(v=>v))?'<div class="hint" style="margin:2px 0 6px"><span class="szx">Sizes in red</span> are loose units added to the prepacks to complete the size set.</div>':''}<table><thead><tr>${th('Store',ALLOC_TIPS.store)}${th('Cluster')}${th('SKU',ALLOC_TIPS.sku)}${th('Category')}${th('Colour')}${th('Meta',ALLOC_TIPS.meta)}${th('MRP','','n')}${th('Type',ALLOC_TIPS.type)}${th('Pack',ALLOC_TIPS.pack)}
+ return `${out.some(r=>r.packType==='PREPACK'&&(r.extra||[]).some(v=>v))?'<div class="hint" style="margin:2px 0 6px"><span class="szx">Sizes in red</span> are loose units added to the prepacks to complete the size set.</div>':''}<table><thead><tr>${th('Store',ALLOC_TIPS.store)}${th('Cluster')}${th('SKU',ALLOC_TIPS.sku)}${th('Category')}${th('WH inward','WH inward date (newest first in the fresh run)')}${th('Colour')}${th('Meta',ALLOC_TIPS.meta)}${th('MRP','','n')}${th('Type',ALLOC_TIPS.type)}${th('Pack',ALLOC_TIPS.pack)}
  ${th('Units',ALLOC_TIPS.units,'n')}${th('Sizes',ALLOC_TIPS.sizes)}${th('Prepack codes',ALLOC_TIPS.codes)}${th('WH',ALLOC_TIPS.wh)}${th('WH avail before → after',ALLOC_TIPS.avail,'n')}${th('OK',ALLOC_TIPS.ok)}${th('Score',ALLOC_TIPS.score,'n')}${th('Proj ROS',ALLOC_TIPS.proj,'n')}${th('Proj 30d',ALLOC_TIPS.p30,'n')}
  ${th('Evidence',ALLOC_TIPS.ev)}${th('Have',ALLOC_TIPS.have,'n')}${th('DOI now → after',ALLOC_TIPS.doi,'n')}${th('DOI cap',ALLOC_TIPS.cap,'n')}${th('Store fill',ALLOC_TIPS.fill,'n')}${th('Store STR',ALLOC_TIPS.str,'n')}
  ${th('Mix gap',ALLOC_TIPS.mix,'n')}${th('Colour gap',ALLOC_TIPS.col,'n')}${th('Price gap',ALLOC_TIPS.price,'n')}${th('Sleeve gap',ALLOC_TIPS.slv,'n')}${th('Size gap closed',ALLOC_TIPS.size,'n')}${th('Cluster sell.',ALLOC_TIPS.clus,'n')}</tr></thead><tbody>${shown.map(r=>{const a=K[r.k],s=S[r.si],h=r.f.h;
- return `<tr><td>${esc(s[1])}</td><td>${esc(s[6])}</td><td><a href="#" class="skuhov" data-k="${r.k}" onclick="showSku('${a[0]}');return false">${a[0]}</a></td><td>${esc(CATS[a[1]])}</td><td>${esc(W[a[10]])}</td><td>${esc(W[a[27]])}</td><td class="n">${f0(a[13])}</td>
+ return `<tr><td>${esc(s[1])}</td><td>${esc(s[6])}</td><td><a href="#" class="skuhov" data-k="${r.k}" onclick="showSku('${a[0]}');return false">${a[0]}</a></td><td>${esc(CATS[a[1]])}</td><td class="mut">${esc(a[29]||'–')}</td><td>${esc(W[a[10]])}</td><td>${esc(W[a[27]])}</td><td class="n">${f0(a[13])}</td>
  <td title="${r.type==='FRESH'?(REPEAT.has(r.si*K.length+r.k)?'Store carried this style before and has none now':'Store never carried this style'):'Store carries the style now'}">${r.type}${r.type==='FRESH'&&REPEAT.has(r.si*K.length+r.k)?' <span class="mut">· repeat</span>':''}${r.exhaust?' <span class="chip" title="Sent in the exhaust-stock pass (budget lifted)">exhaust</span>':''}${r.family?' <span class="chip" title="Sent as another colour of a style already going to this store (colour-family rule)">colour family</span>':''}</td><td>${r.packType==='PREPACK'?r.packs+' × PP'+r.depth:'loose'}</td><td class="n"><b>${r.units}</b></td><td class="sz">${szHtml(r)}</td><td class="sz">${r.codes&&r.codes.length?r.codes.map(esc).join('<br>'):'–'}</td>
  <td>${r.z?'South':'North'}${r.fallback?' <span class="warn">(fallback)</span>':''}</td><td class="n" data-v="${r.availAfter}">${f0(r.availBefore)} → ${f0(r.availAfter)}</td><td class="${r.ok?'good':'bad'}">${r.ok?'✓':'✗'}</td><td class="n">${f2(r.s)}</td><td class="n">${f2(r.f.p)}</td><td class="n">${f1(r.f.p*30)}</td>
  <td class="mut" title="${esc(EVTIP[r.f.ev])}">${EVTXT[r.f.ev]}</td><td class="n">${r.have}</td><td class="n" data-v="${r.doiAfter}">${r.doiNow<0?'–':f0(r.doiNow)} → ${r.doiAfter<0?'–':f0(r.doiAfter)}</td><td class="n">${s[10]}</td>
@@ -750,6 +779,7 @@ function explainer(a){
 }
 
 // ---------------------------------------------------------------- TAB 1: where to allocate (basket)
+let PMIN=true;          // min units per store per warehouse (on by default)
 let PEXH='';            // '' none (default) | 'prepacks' | 'all'
 function renderPlacement(){
  const el=document.getElementById('placeCard');if(!el||CUR===null)return;
@@ -760,6 +790,7 @@ function renderPlacement(){
   <select id="pZone"><option value="">All zones</option><option ${z==='NORTH'?'selected':''}>NORTH</option><option ${z==='SOUTH'?'selected':''}>SOUTH</option></select>
   <select id="pClus"><option value="">All clusters</option>${[...new Set(S.map(s=>s[6]))].sort().map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select>
   <label title="After every store has taken its normal share, send the remaining WH stock of these SKUs to the best stores in scope, ignoring the fill ceiling. Prepacks = sealed packs only (loose stays in the WH); All = prepacks first, then loose. Pack rules and the DOI cap still apply. Lines are tagged EXHAUST_PASS in the download">Exhaust stock <select id="pExh"><option value="" ${!PEXH?'selected':''}>None</option><option value="prepacks" ${PEXH==='prepacks'?'selected':''}>Exhaust prepacks</option><option value="all" ${PEXH==='all'?'selected':''}>Exhaust all</option></select></label>
+  <label title="A store must get at least ${MIN_SW()} units from a warehouse in this file, otherwise its lines from that warehouse are dropped (an order that small is not fulfilled) and the stock goes to other stores. For a single SKU most stores get 6-12 units, so add more SKUs to the allocation or untick to see every store."><input type="checkbox" id="pMin" ${PMIN?'checked':''}> Min ${MIN_SW()} units / store / WH</label>
   <button class="b" id="pCsv">Download allocation</button><button class="b p" id="pSave">Save allocation</button></div></div>
   <div class="basket" style="margin:8px 0"><b>SKUs in this allocation:</b>${BASKET.length?BASKET.map(s=>`<span class="item"><a href="#" onclick="${/^PP/i.test(s)?`doSearch('${s}')`:`showSku('${s}')`};return false">${s}</a><button title="Remove" onclick="basketToggle('${s}')">×</button></span>`).join('')+
    `<a href="#" onclick="BASKET=[];LS.set('tw_basket',[]);FAMV?showSku(K[CUR][0],true,null,FAMV):(renderPlacement(),document.getElementById('addAlloc').outerHTML=addBtn(CUR),wireAdd());return false" class="mut">clear all</a>`
@@ -769,15 +800,16 @@ function renderPlacement(){
  wireRadio(el,'pmode',v=>{PMODE=v;renderPlacement()});
  ['pZone','pClus'].forEach(id=>document.getElementById(id).onchange=renderPlacement);
  document.getElementById('pExh').onchange=e=>{PEXH=e.target.value;renderPlacement()};
+ document.getElementById('pMin').onchange=e=>{PMIN=e.target.checked;renderPlacement()};
  const sts=[];for(let si=0;si<NS;si++)if((!z||S[si][5]===z)&&(!c||S[si][6]===c))sts.push(si);
- const out=allocate(ks,sts,PMODE,cfgNow(),weights(),{pin,exhaust:PEXH||false});
+ const out=allocate(ks,sts,PMODE,cfgNow(),weights(),{pin,exhaust:PEXH||false,minSW:PMIN?null:0});
  const units=sum(out.map(r=>r.units)),byS={};out.forEach(r=>{byS[r.k]=(byS[r.k]||0)+r.units});
  const noStock=ks.filter(k=>sum(K[k][20])+sum(K[k][21])+K[k][43]+K[k][44]===0);
  document.getElementById('pSum').innerHTML=`<div class="kpi"><div><b>${f0(units)}</b><span>units allocated</span></div><div><b>${new Set(out.map(r=>r.si)).size}</b><span>stores</span></div>
   <div><b>${out.filter(r=>r.type==='FRESH').length} / ${out.filter(r=>r.type==='REPLEN').length}</b><span>fresh / replen lines</span></div>
   <div><b>${f0(sum(out.map(r=>r.sold)))}</b><span>expected sales in ${D.alloc.days_cover}d</span></div>
   ${ks.map(k=>`<div><b>${f0(byS[k]||0)}</b><span>${K[k][0]}</span></div>`).join('')}</div>
-  ${ruleNote(out)}${replenNote(out)}${blockNote()}
+  ${minNote(out)}${ruleNote(out)}${replenNote(out)}${blockNote()}
   ${PEXH&&out.some(r=>r.exhaust)?`<div class="hint" style="margin-top:6px">Exhaust ${PEXH==='prepacks'?'prepacks':'stock'}: ${f0(sum(out.filter(r=>r.exhaust).map(r=>r.units)))} units in ${out.filter(r=>r.exhaust).length} extra lines beyond the fill ceiling (tagged "exhaust").</div>`:''}
   ${noStock.length?`<div class="warn" style="margin-top:6px">No WH stock (loose or prepack): ${noStock.map(k=>K[k][0]).join(', ')}.</div>`:''}
   ${!out.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no WH stock, no projected demand, every store is full (fill ceiling) or no store matches the mode / filters.</div>':''}`;
@@ -1047,7 +1079,7 @@ function runUI(){
    :`<label title="${R.mkind==='options'?'Styles per store; units = styles × the store\'s category depth (DEPT_IDEAL), e.g. 10 styles × depth 12 = 120 units':'Units per store'}. Max is the cap; min is optional — stores ending below it are flagged">${R.mkind==='options'?'Styles':'Units'} min <input id="rMin" type="number" min="0" value="${R.min}" placeholder="opt." style="width:56px"> max <input id="rMax" type="number" min="0" value="${R.max}" style="width:64px"></label>`}</div>`
   :'<span class="hint">split by category delta, see the Fresh budget column</span>';
  if(R.units==='manual'&&R.mkind!=='fill')document.getElementById('rUnitsSel').insertAdjacentHTML('beforeend',`<div style="margin-top:6px">${radio('rper',[['same','Same for all','Every store gets up to the same number'],['store','Per store','Set each store\'s own number in the Store plan below']],R.per)}</div>`);
- document.getElementById('rOrder').innerHTML=`<span class="mut" style="font-size:12px">Store order</span><br>${radio('rorder',[['best','Best fit','Best-scoring lines first across all stores (default)'],['even','Even spread','Stores take turns: every store gets its next style before any store gets another, so new styles reach all or most stores'],['prio','Priority','Stores are served in priority order: the top store fills its budget first, the next gets what is left. Set the order in the Store plan']],R.order)}`;
+ document.getElementById('rOrder').innerHTML=`<span class="mut" style="font-size:12px">Store order</span>${ibtn('order')}<br>${radio('rorder',[['best','Best fit'],['even','Even spread'],['prio','Priority']],R.order)}`;
  document.getElementById('rCat').innerHTML=radio('rcat',[['both','Both','Split between Shirts and T-shirts by category gap (category base − net stock after IST)'],['0','Shirts','Only Shirts'],['1','T-shirts','Only T-shirts']],R.cat);
  const root=document.getElementById('t-alloc');
  wireRadio(root,'rscope',v=>{R.scope=v;runUI()});wireRadio(root,'rper',v=>{R.per=v;if(v==='store')R.planOpen=true;runUI()});
@@ -1096,7 +1128,7 @@ function budgets(sts){const m=new Map(),per=[],spec=budgetSpec();for(const si of
  if(b.cats[0])m.set(si*2,b.cats[0]);if(b.cats[1])m.set(si*2+1,b.cats[1])}return {m,per}}
 // fresh-run SKU filters (store_avail.py filters): warehouse, fresh / repeat, prepack, depth, allocation status, SKU,
 // style, design, sleeve, fit, collar, material, MRP range, live year. Each list shows only values left by the other filters.
-const RF={wh:'all',ftype:'all',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'};let OPENMSX=null;
+const RF={wh:'all',ftype:'fresh',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'};let OPENMSX=null;
 const RFDEF=[['status','Allocation status','stock',k=>W[POOL[k][0]]||'–'],['depth','Prepack depth','stock',k=>POOL[k][4]?String(POOL[k][4]):'no prepack'],
  ['style','Style','prod',k=>W[K[k][11]]||'–'],['design','Design','prod',k=>W[K[k][8]]||'–'],['sleeve','Sleeve','prod',k=>W[K[k][7]]||'–'],
  ['fit','Fit','prod',k=>W[K[k][5]]||'–'],['collar','Collar','prod',k=>W[K[k][4]]||'–'],['material','Material','prod',k=>W[K[k][6]]||'–'],
@@ -1121,7 +1153,7 @@ function renderRF(){
   return [...m].sort((p,q)=>id==='year'||id==='depth'?String(q[0]).localeCompare(String(p[0]),undefined,{numeric:true}):q[1]-p[1])};
  const g=grp=>RFDEF.filter(x=>x[2]===grp).map(([id,l])=>msxHtml(id,l,opts(id))).join('');
  document.getElementById('rfStock').innerHTML=radio('rfwh',[['all','All WH (allow fallback)','Own-zone WH first, then the other zone if the own zone has none'],['north','North WH','Only stock in the North WH'],['south','South WH','Only stock in the South WH']],RF.wh)
-  +radio('rfft',[['all','Fresh + repeat','Any store with no stock / JIT of the SKU now'],['fresh','Fresh','Store never carried the style'],['repeat','Repeat','Store carried the style before, has none now']],RF.ftype)
+  +radio('rfft',[['fresh','Fresh','Never sent to this store (default)'],['repeat','Repeat','Sent to this store before, none left now'],['all','Both','Fresh + repeat']],RF.ftype)
   +`<label class="fi" title="Coded prepacks on hand for the SKU in the fresh pool">Prepack <select id="rfPP"><option value="">any</option><option value="yes" ${RF.prepack==='yes'?'selected':''}>available</option><option value="no" ${RF.prepack==='no'?'selected':''}>not available</option></select></label>`
   +`<label class="fi" title="NRC = non-replenishable cut: size-broken at 1+ stores AND the WH can build fewer than 5 full size sets">NRC SKUs <select id="rfNrc"><option value="yes" ${RF.nrc==='yes'?'selected':''}>include</option><option value="no" ${RF.nrc==='no'?'selected':''}>exclude</option><option value="only" ${RF.nrc==='only'?'selected':''}>only NRC</option></select></label>`+g('stock');
  document.getElementById('rfProd').innerHTML=`<input id="rfSku" title="One or more SKU codes (or parts), separated by space or comma; press Enter" placeholder="SKU(s), e.g. 4MSS4407" value="${esc(RF.sku)}" style="width:200px">`
@@ -1142,7 +1174,7 @@ function renderRF(){
  document.getElementById('rfCount').textContent=`${f0(poolSkus().length)} of ${f0(base.length)} fresh-pool SKUs match`;
  runPreview()}
 document.addEventListener('click',e=>{document.querySelectorAll('.msx.open').forEach(m=>{if(!m.contains(e.target)){m.classList.remove('open');OPENMSX=null}})});
-document.getElementById('rfClear').onclick=e=>{e.preventDefault();Object.assign(RF,{wh:'all',ftype:'all',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'});OPENMSX=null;renderRF()};
+document.getElementById('rfClear').onclick=e=>{e.preventDefault();Object.assign(RF,{wh:'all',ftype:'fresh',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'});OPENMSX=null;renderRF()};
 function runPreview(){const el=document.getElementById('aPreview');if(!el)return;const sts=scopeStores(),{per}=budgets(sts),q=per.filter(x=>sum(x[1].cats)>0);
  el.textContent=sts.length?`${sts.length} stores in scope · ${q.length} get fresh units · budget ${f0(sum(q.map(x=>sum(x[1].cats))))} units · ${poolSkus().length} fresh-pool SKUs`:'Pick the stores to run for.';
  // held-back stores, two cases, each with its own Force / Undo
@@ -1163,7 +1195,8 @@ let LAST=[],LASTPER=[],RAN=false;
 document.getElementById('aRun').onclick=()=>{
  const t0=performance.now(),sts=scopeStores(),{m,per}=budgets(sts),exh=false,
   use=exh?sts:per.filter(x=>sum(x[1].cats)>0).map(x=>x[0]),ks=poolSkus();
- const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf},weights(),{fresh:true,budget:m,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol}):[];
+ const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf},weights(),{fresh:true,newFirst:true,budget:m,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol}):[];
+ if(out.length){const ag=k=>{const d=daysSince(K[k][29]);return d<0?1e4:d};out.sort((p,q)=>ag(p.k)-ag(q.k))}   // newest WH inward first
  LAST=out;LASTPER=per;RAN=true;renderAlloc(out,ks,sts,per,performance.now()-t0);document.getElementById('aCsv').disabled=!out.length;document.getElementById('aSave').disabled=!out.length;
 };
 function renderAlloc(out,ks,sts,per,ms){
@@ -1184,7 +1217,7 @@ function renderAlloc(out,ks,sts,per,ms){
  ${lowMin?`<div class="warn" style="margin-top:4px">${lowMin} store(s) ended below the minimum (not enough fresh SKUs / WH stock that fit) — see the budget table.</div>`:''}
  ${nd?`<div class="warn" style="margin-top:4px">${nd} store(s) held back: room overall but no Shirts / T-shirts delta (use "Force allocate" above to include them).</div>`:''}
  ${nb?`<div class="warn" style="margin-top:4px">${nb} store(s) held back: Shirts / T-shirts delta but no fresh room (use "Force allocate" above to send the category delta).</div>`:''}
- ${ruleNote(out)}${blockNote()}
+ ${minNote(out)}${ruleNote(out)}${blockNote()}
  ${exN.length?`<div class="hint" style="margin-top:4px">Exhaust stock: ${f0(sum(exN.map(r=>r.units)))} units in ${exN.length} extra lines beyond the budgets (tagged "exhaust").</div>`:''}
  ${noProj?`<div class="hint" style="margin-top:4px">${noProj} fresh-pool SKUs have no demand projection (no similar SKUs) and were skipped.</div>`:''}
  ${!out.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no store in scope has budget (fill after JIT + IST already ≥ '+Math.round(D.fresh.fill_budget*100)+'%), or no fresh SKU clears the demand bar.</div>':''}
@@ -1454,6 +1487,8 @@ function storeRuleChip(si){const rs=(RULE_BC.get(+S[si][0])||[]).filter(r=>r.typ
 function replenNote(out){const h=out.replenHeld||[];if(!h.length)return '';const c={};h.forEach(x=>c[x.why]=(c[x.why]||0)+1);
  return `<div class="hint" style="margin-top:6px" title="${esc(h.slice(0,40).map(x=>S[x.si][1]+' · '+K[x.k][0]+': '+RPL_WHY[x.why]).join('\n'))}">Replen held back at ${h.length} store${h.length===1?'':'s'}: ${Object.entries(c).map(([w,n])=>n+' '+RPL_WHY[w]).join(' · ')}.</div>`}
 // summary line for the allocation views: what the store rules changed
+function minNote(out){const h=out.whHeld||[];if(!h.length)return '';
+ return `<div class="hint" style="margin:4px 0" title="${esc(h.map(x=>S[x.si][1]+' · '+(x.z?'South':'North')+' WH: only '+x.units+' units').join('\n'))}">Minimum ${out.minSW} units per store per warehouse: ${h.length} store × warehouse${h.length===1?'':'s'} would have got fewer, so ${h.length===1?'it was':'they were'} dropped and the stock went to other stores (hover for the list).</div>`}
 function ruleNote(out){const sk=out.ruleSkips||[];if(!sk.length&&!out.ruleLess)return '';const st=new Set(sk.map(x=>x.si)).size;
  return `<div class="hint" style="margin-top:6px">Store rules: ${sk.length} line${sk.length===1?'':'s'} skipped at ${st} store${st===1?'':'s'}${out.ruleLess?`, ${out.ruleLess} sent at reduced priority / quantity`:''} (see Saved allocations → Store rules).</div>`}
 document.getElementById('savedQ').oninput=e=>{SQ=e.target.value;renderSaved()};
