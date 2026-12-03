@@ -24,7 +24,7 @@ td.n,th.n{text-align:right}.scroll{overflow:auto;max-height:560px}
 .kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
 .kpi div{background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:8px}.kpi b{display:block;font-size:17px}.kpi span{color:var(--mut);font-size:11px}
 .ibtn{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #94a3b8;color:#475569;font:600 11px/1 Georgia,serif;font-style:italic;cursor:pointer;background:#fff;margin-left:4px;vertical-align:middle;padding:0}.ibtn:hover{background:#eef2ff;border-color:#6366f1;color:#4338ca}
-#infoB table{margin:8px 0}#infoB p{margin:6px 0}
+#infoB table{margin:8px 0;width:100%}#infoB td,#infoB th{white-space:normal}#infoB td:last-child{min-width:170px}#infoB p{margin:6px 0}
 .modal{position:fixed;inset:0;background:#0006;z-index:50;align-items:center;justify-content:center}.mbox{background:#fff;border-radius:12px;padding:18px;width:min(520px,92vw);box-shadow:0 18px 48px #0004}
 .fl{display:block;margin:8px 0;color:var(--mut);font-size:12px}.fl input{display:block;width:100%;margin-top:3px;color:var(--ink);font-size:13px}
 button.sm{padding:3px 8px;font-size:12px}tr.sel td{background:#eef2ff}.chip.rule{background:#fff4e5;color:#8a4b00}.chip.rule a{color:#8a4b00;text-decoration:none;font-weight:700}
@@ -164,7 +164,7 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
   <span class="bar2"><input id="rulesQ" placeholder="Search store, SKU, value, remark" style="min-width:260px"><span class="hint" id="rulesCount"></span></span></div>
   <div class="scroll" id="rulesBox" style="max-height:380px;margin-top:8px"></div></div>
 </section>
-<div id="infoDlg" class="modal" style="display:none" onclick="if(event.target===this)closeInfo()"><div class="mbox" style="width:min(600px,94vw)"><div class="bar2" style="justify-content:space-between"><h2 id="infoT" style="margin:0"></h2><button class="b sm" onclick="closeInfo()" title="Close (Esc)">✕</button></div><div id="infoB" style="margin-top:10px"></div></div></div>
+<div id="infoDlg" class="modal" style="display:none" onclick="if(event.target===this)closeInfo()"><div class="mbox" style="width:min(640px,94vw);max-height:90vh;box-sizing:border-box"><div class="bar2" style="justify-content:space-between"><h2 id="infoT" style="margin:0"></h2><button class="b sm" onclick="closeInfo()" title="Close (Esc)">✕</button></div><div id="infoB" style="margin-top:10px;max-height:70vh;overflow:auto"></div></div></div>
 <div id="saveDlg" class="modal" style="display:none"><div class="mbox"><h2>Save allocation</h2>
  <label class="fl">Name<input id="svName" maxlength="120"></label><label class="fl">Saved by<input id="svBy" maxlength="40" placeholder="your name (optional)"></label>
  <div class="mut" id="svSum" style="margin:6px 0"></div><div class="hint">Saved for 35 days, then deleted automatically. The file you download from Saved allocations is exactly this allocation.</div>
