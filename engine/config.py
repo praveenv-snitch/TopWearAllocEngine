@@ -200,7 +200,8 @@ REPLEN = {"cover_days": 15,
           "min_sizes": 4, "min_sizes_plus": 3}
 ALLOC = {"days_cover": 30,           # days of projected sales a line should cover
          "fill_ceiling": 120,       # % of base stock x ideal category mix (Where to allocate, fresh + replen lines)
-         "fill_ceiling_hot": 140}   # ... raised to this for a line whose metafield sells above its ideal share       # % of base stock x ideal category mix; network median fill is ~130% today
+         "fill_ceiling_hot": 140,
+         "min_store_wh": 15}   # an allocation file never sends a store fewer than this many units from one warehouse   # ... raised to this for a line whose metafield sells above its ideal share       # % of base stock x ideal category mix; network median fill is ~130% today
 
 
 SQL_PARAMS = {
