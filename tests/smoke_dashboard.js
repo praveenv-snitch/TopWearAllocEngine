@@ -52,7 +52,7 @@ const RULES = `(out,fresh)=>{const fs=D.packs.fresh_set,bad=[];let fl=0,fp=0,rl=
    for(const c of r.codes){if(!c.includes('-'+a[0]+'-')||!c.startsWith('PP'+r.depth+'-'))bad.push('code not this SKU / depth '+c);
     if(!pl.codes[r.z].includes(c))bad.push('code not on hand in zone '+c)}
    r.type==='FRESH'?fp++:rp++; }
-  else if(r.type==='FRESH'){ const set=PLUS_RE.test(a[0])?D.packs.fresh_set_plus:fs; if(r.split.some((v,i)=>v>set[i]))bad.push('fresh>set '+a[0]);
+  else if(r.type==='FRESH'){ const set=PLUS_RE.test(a[0])?D.packs.fresh_set_plus:fresh?looseOf(r.si):fs; if(r.split.some((v,i)=>v>set[i]))bad.push('fresh>set '+a[0]);
    if(!PLUS_RE.test(a[0])&&set.some((x,i)=>r.split[i]<x))bad.push('fresh loose set not complete '+a[0]); fl++; }
   else { if(r.split.some(v=>v>6))bad.push('replen > 6 a size '+a[0]); rl++; }
   if(!r.ok)bad.push('fulfilment flag '+a[0]);
@@ -325,7 +325,7 @@ console.log('  per-store units 30 / 0 ->', JSON.stringify(v11bud));
 ok(v11bud[0] <= 30 && v11bud[1] === 0, 'per-store units respected');
 ev(`PLAN.clear();PRIO=null;R.units='auto';R.per='same';R.order='best';runUI()`);
 const v11m = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0,300),sts=[...Array(NS).keys()],{m}=budgets(sts),cfg=cfgNow();
-  const run=o=>allocate(ks,sts,'fresh',{...cfg,setsOf},weights(),{fresh:true,budget:m,...o});
+  const run=o=>allocate(ks,sts,'fresh',{...cfg,setsOf,looseOf},weights(),{fresh:true,budget:m,...o});
   const st=out=>{const c=new Map();out.forEach(r=>c.set(r.si,(c.get(r.si)||0)+1));const v=[...c.values()];return {lines:out.length,stores:c.size,units:sum(out.map(r=>r.units)),maxPerStore:Math.max(0,...v)}};
   const rank=new Map(prioOrder(sts).map((si,i)=>[si,i])),B=run({}),E=run({order:'even'}),P=run({order:'prio',rank});
   let mono=true,last=-1;for(const r of P){const k=rank.get(r.si);if(k<last){mono=false;break}last=k}
@@ -367,5 +367,21 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
   ev(`document.getElementById('rfClear').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))`); ok(ev(`RF.ftype`) === 'fresh', 'fresh run defaults to never-sent (clear filters)');
   ev(`openInfo('order')`); ok(d.getElementById('infoDlg').style.display === 'flex' && /Even spread/.test(d.getElementById('infoB').textContent), 'info popup opens');
   ev(`closeInfo()`); ok(d.getElementById('infoDlg').style.display === 'none', 'info popup closes'); }
+// --- v14: loose fresh = store depth split by the size ratio
+{ const lq = JSON.parse(ev(`(()=>{const c={};[6,9,12,15,18,24,30].forEach(d=>c[d]=curveOf(d).join(':'));
+   const sts=[...Array(NS).keys()],{m}=budgets(sts),ks=Object.keys(POOL).map(Number).slice(0,300);PLAN.clear();
+   const o=allocate(ks,sts,'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,budget:m,minSW:0});
+   const L=o.filter(r=>r.packType==='LOOSE'&&!PLUS_RE.test(K[r.k][0])),bad=L.filter(r=>r.units!==sum(looseOf(r.si))||r.split.some((v,i)=>v!==looseOf(r.si)[i])).length;
+   const si=L.length?L[0].si:0;PLAN.set(si,{d:15});const a=allocate(ks,[si],'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,budget:m,minSW:0}).filter(r=>r.packType==='LOOSE'&&!PLUS_RE.test(K[r.k][0]));
+   PLAN.set(si,{d:13,r:[1,2,4,3,2,1]});const b=allocate(ks,[si],'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,budget:m,minSW:0}).filter(r=>r.packType==='LOOSE'&&!PLUS_RE.test(K[r.k][0]));
+   const pp=o.filter(r=>r.packType==='PREPACK').every(r=>r.packs===D.packs.fresh_prepacks);PLAN.clear();
+   const depths=[...new Set(L.map(r=>r.units))].sort((x,y)=>x-y);
+   return JSON.stringify({c,loose:L.length,bad,depths,na:a.length,nb:b.length,d15:a.length>0&&a.every(r=>r.units===15&&r.split.slice(0,6).join(':')==='1:3:4:4:2:1'),r13:b.length>0&&b.every(r=>r.split.slice(0,6).join(':')==='1:2:4:3:2:1'),pp})})()`));
+  console.log('  loose depth:', JSON.stringify(lq));
+  ok(lq.c[12] === '1:2:3:3:2:1' && lq.c[18] === '2:3:4:4:3:2' && lq.c[15] === '1:3:4:4:2:1' && lq.c[24] === '3:4:5:5:4:3', 'size curve by depth');
+  ok(Object.entries(lq.c).every(([d, r]) => r.split(':').reduce((x, y) => x + +y, 0) === +d), 'curve adds up to the depth');
+  ok(lq.loose > 0 && lq.bad === 0, 'loose lines = store ideal depth and ratio');
+  ok(lq.d15 && lq.r13, 'edited depth 15 and edited ratio applied');
+  ok(lq.pp, 'prepacks unchanged (2 packs)'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
