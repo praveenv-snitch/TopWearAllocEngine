@@ -290,7 +290,7 @@ ok(!pe.example || (pe.csvPP === pe.example.packs && pe.csvLoose >= 1), 'download
 ev(`BASKET=[];LS.set('tw_basket',[]);showSku(K[${ev(`(()=>{for(let k=0;k<K.length;k++)if(K[k][43]+K[k][44]>4&&sum(K[k][20])+sum(K[k][21])>40)return k;return 0})()`)}][0])`);
 const fRow = d.querySelector('#pTbl .fr');
 ok(!!fRow && fRow.querySelectorAll('input').length === 4 && fRow.querySelectorAll('select').length === 6 && fRow.querySelector('select[data-c="Category"]'), 'filter row: 4 text + 6 dropdowns (incl. Category, Colour)');
-ok([...d.querySelectorAll('#pTbl thead th')].map(x => x.textContent.trim()).join('|').includes('SKU|Category|Colour'), 'Category column after SKU');
+ok([...d.querySelectorAll('#pTbl thead th')].map(x => x.textContent.trim()).join('|').includes('SKU|Category|WH inward|Colour'), 'Category column after SKU');
 const fN0 = d.querySelectorAll('#pTbl tbody tr').length, fSt = d.querySelector('#pTbl tbody tr td').textContent;
 const fSi = fRow.querySelector('input[data-c="Store"]'); fSi.value = fSt.slice(0, 6); fSi.dispatchEvent(new w.Event('input'));
 const fVis = [...d.querySelectorAll('#pTbl tbody tr')].filter(r => r.style.display !== 'none');
@@ -298,7 +298,7 @@ console.log('  filter store "' + fSt.slice(0, 6) + '":', fVis.length, 'of', fN0,
 ok(fVis.length >= 1 && fVis.length <= fN0 && fVis.every(r => r.cells[0].textContent.toLowerCase().includes(fSt.slice(0, 6).toLowerCase())), 'store filter');
 fSi.value = ''; fSi.dispatchEvent(new w.Event('input'));
 const fPk = fRow.querySelector('select[data-c="Pack"]'); if ([...fPk.options].some(o => o.value === 'Loose')) { fPk.value = 'Loose'; fPk.dispatchEvent(new w.Event('change'));
-  ok([...d.querySelectorAll('#pTbl tbody tr')].filter(r => r.style.display !== 'none').every(r => r.cells[8].textContent.trim() === 'loose'), 'pack filter'); fPk.value = ''; fPk.dispatchEvent(new w.Event('change')); }
+  ok([...d.querySelectorAll('#pTbl tbody tr')].filter(r => r.style.display !== 'none').every(r => r.cells[9].textContent.trim() === 'loose'), 'pack filter'); fPk.value = ''; fPk.dispatchEvent(new w.Event('change')); }
 const fRed = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0,300),sts=[...Array(NS).keys()],{m}=budgets(sts),o=allocate(ks,sts,'fresh',cfgNow(),weights(),{fresh:true,budget:m});
   const html=allocTable(o,2000),r=o.find(x=>x.packType==='PREPACK'&&(x.extra||[]).some(v=>v)),cell=r?szHtml(r):'';
   return JSON.stringify({legend:html.includes('Sizes in red'),cell,redOnlyExtra:r?SZ.every((z,i)=>cell.includes('szx">'+z+':')===!!r.extra[i]):true})})()`));
@@ -340,5 +340,32 @@ const v11d = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0
   return JSON.stringify({lines:o.length,loose:L.length,looseOk:L.every(r=>D.packs.fresh_set.every((x,i)=>r.split[i]===2*x)),pp:P.length,ppOk:P.every(r=>r.packs===4)})})()`));
 console.log('  depth 24 at one store:', JSON.stringify(v11d));
 ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per style');
+// --- v12: min 15 units per store per warehouse
+{ const mq = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0,300),sts=[...Array(NS).keys()],{m}=budgets(sts);
+   const on=allocate(ks,sts,'fresh',cfgNow(),weights(),{fresh:true,budget:m}),off=allocate(ks,sts,'fresh',cfgNow(),weights(),{fresh:true,budget:m,minSW:0});
+   const g=o=>{const u=new Map();o.forEach(r=>u.set(r.si*2+r.z,(u.get(r.si*2+r.z)||0)+r.units));return [...u.values()]};
+   const one=allocate([${kx}],[...Array(NS).keys()],PMODE,cfgNow(),weights(),{pin:{}});
+   return JSON.stringify({onMin:Math.min(...g(on)),offMin:Math.min(...g(off)),onPairs:g(on).length,offPairs:g(off).length,onU:sum(on.map(r=>r.units)),offU:sum(off.map(r=>r.units)),held:on.whHeld.length,oneMin:one.length?Math.min(...g(one)):null})})()`));
+  console.log('  min/store/WH:', JSON.stringify(mq));
+  ok(mq.onMin >= 15 && mq.oneMin === null || mq.oneMin >= 15, 'every store x WH gets >= 15 units');
+  ok(mq.offMin < 15 ? mq.held > 0 : true, 'small store x WH dropped and reported');
+  ok(mq.onU >= mq.offU * 0.9, 'freed stock is re-used by other stores'); }
+// --- v13: store order modes differ, info popup, newest inward first, fresh = never sent
+{ const om = JSON.parse(ev(`(()=>{const sts=[...Array(NS).keys()],{m}=budgets(sts),ks=Object.keys(POOL).map(Number).filter(k=>daysSince(K[k][29])>=0).slice(0,40);
+   const rank=new Map(sts.slice().reverse().map((si,i)=>[si,i])),run=o=>allocate(ks,sts,'fresh',cfgNow(),weights(),{fresh:true,newFirst:true,budget:m,ftype:'fresh',...o});
+   const b=run({}),e=run({order:'even'}),p=run({order:'prio',rank});const sig=o=>o.map(r=>r.si+':'+r.k).sort().join(',');
+   const stores=o=>new Set(o.map(r=>r.si)).size,first=o=>o.length?o[0].si:-1;
+   const ag=k=>daysSince(K[k][29]),mono=o=>{let bad=0;const fs=new Map();o.forEach(r=>{if(!fs.has(r.k))fs.set(r.k,fs.size)});const order=[...fs.keys()];for(let i=1;i<order.length;i++)if(ag(order[i])<ag(order[i-1]))bad++;return bad};
+   const prioTop=sts[sts.length-1],topGot=p.filter(r=>r.si===prioTop).length,maxS=Math.max(...b.map(r=>r.s));
+   return JSON.stringify({best:stores(b),even:stores(e),prio:stores(p),diffBE:sig(b)!==sig(e),diffBP:sig(b)!==sig(p),prioFirst:first(p)===prioTop||topGot>0,topGot,mono:mono(b),maxS,rep:b.filter(r=>REPEAT.has(r.si*K.length+r.k)).length})})()`));
+  console.log('  store order:', JSON.stringify(om));
+  ok(om.diffBE && om.diffBP, 'best / even / priority give different allocations');
+  ok(om.even >= om.best, 'even spread reaches at least as many stores');
+  ok(om.mono === 0, 'newest WH inward SKUs allocated first');
+  ok(om.maxS < 99, 'score stays below the inward-age tier');
+  ok(om.rep === 0, 'fresh = never sent to the store (no repeat lines)');
+  ev(`document.getElementById('rfClear').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))`); ok(ev(`RF.ftype`) === 'fresh', 'fresh run defaults to never-sent (clear filters)');
+  ev(`openInfo('order')`); ok(d.getElementById('infoDlg').style.display === 'flex' && /Even spread/.test(d.getElementById('infoB').textContent), 'info popup opens');
+  ev(`closeInfo()`); ok(d.getElementById('infoDlg').style.display === 'none', 'info popup closes'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
