@@ -31,7 +31,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 
   // ---- 1. save from "Where to allocate": name format, frozen lines, identical re-download
   const kx = ev(`(()=>{for(let k=0;k<K.length;k++)if(sum(K[k][20])+sum(K[k][21])>300)return k;return 0})()`);
-  ev(`BASKET=[];LS.set('tw_basket',[]);showSku(K[${kx}][0])`);
+  ev(`PMIN=false;BASKET=[];LS.set('tw_basket',[]);showSku(K[${kx}][0])`);
   $('pSave').click();
   const name = $('svName').value;
   console.log('  suggested name:', name);
@@ -112,7 +112,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   ok(d.querySelectorAll('#savedLines .chip.rule').length >= 1 && d.querySelectorAll('#rulesBox tbody tr').length === 1, 'rule shown on the line and in Store rules');
   const si = ev(`S.findIndex(s=>s[0]===${L.bc})`);
   const chk = JSON.parse(ev(`(()=>{const ks=[...Array(K.length).keys()].filter(k=>CATS[K[k][1]]==='${L.cat}'&&W[K[k][47]]==='${L.sleeve}'&&poolTot(k)>0).slice(0,60);
-    const out=allocate(ks,[${si}],'auto',cfgNow(),weights(),{});return JSON.stringify({lines:out.length,skipped:out.ruleSkips.length})})()`));
+    const out=allocate(ks,[${si}],'auto',cfgNow(),weights(),{minSW:0});return JSON.stringify({lines:out.length,skipped:out.ruleSkips.length})})()`));
   console.log('  after rule "' + L.sleeve + ' sleeve" at BC', L.bc, ':', JSON.stringify(chk));
   ok(chk.lines === 0 && chk.skipped > 0, 'engine skips the rule\'s lines at that store');
   ok(ev(`allocate([${kx}],[...Array(NS).keys()],PMODE,cfgNow(),weights(),{pin:{}}).every(r=>!(r.si===${si}&&W[K[r.k][47]]==='${L.sleeve}'&&CATS[K[r.k][1]]==='${L.cat}'))`), 'no line for the store breaks the rule');
@@ -123,23 +123,23 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
     return bad})()`);
   ok(bal === 0, 'no over-allocation with rules on');
   // sku rule + less rule
-  const k2 = ev(`(()=>{const o=allocate([...Array(K.length).keys()].filter(k=>poolTot(k)>50).slice(0,80),[${si}],'auto',cfgNow(),weights(),{});return o.length?o[0].k:-1})()`);
+  const k2 = ev(`(()=>{const o=allocate([...Array(K.length).keys()].filter(k=>poolTot(k)>50).slice(0,80),[${si}],'auto',cfgNow(),weights(),{minSW:0});return o.length?o[0].k:-1})()`);
   if (k2 >= 0) {
     ev(`RULES.push({id:'t1',meta:{bc:${L.bc},type:'sku',sku:K[${k2}][0]}});indexRules()`);
-    ok(ev(`allocate([${k2}],[${si}],'auto',cfgNow(),weights(),{}).length`) === 0, "don't-send-SKU rule");
+    ok(ev(`allocate([${k2}],[${si}],'auto',cfgNow(),weights(),{minSW:0}).length`) === 0, "don't-send-SKU rule");
     ev(`RULES=RULES.filter(r=>r.id!=='t1');indexRules()`);
     const sim = JSON.parse(ev(`JSON.stringify([...simSet(K[${k2}][0])])`));
     ev(`RULES.push({id:'t2',meta:{bc:${L.bc},type:'similar',sku:K[${k2}][0]}});indexRules()`);
-    const simOut = JSON.parse(ev(`JSON.stringify(allocate([...Array(K.length).keys()].filter(k=>poolTot(k)>0),[${si}],'auto',cfgNow(),weights(),{}).map(r=>K[r.k][0]))`));
+    const simOut = JSON.parse(ev(`JSON.stringify(allocate([...Array(K.length).keys()].filter(k=>poolTot(k)>0),[${si}],'auto',cfgNow(),weights(),{minSW:0}).map(r=>K[r.k][0]))`));
     ok(sim.length > 1 && !simOut.some(c => sim.includes(c)), "don't-send-similar rule skips the SKU and its " + (sim.length - 1) + ' similar SKUs');
     console.log('  similar rule: blocked', sim.length, 'SKUs; store got', simOut.length, 'other lines');
     ev(`RULES=RULES.filter(r=>r.id!=='t2');indexRules()`);
-    ok(ev(`allocate([${k2}],[${si}],'auto',cfgNow(),weights(),{}).length`) > 0, 'line back once the rule is removed');
+    ok(ev(`allocate([${k2}],[${si}],'auto',cfgNow(),weights(),{minSW:0}).length`) > 0, 'line back once the rule is removed');
   }
-  const kr = ev(`(()=>{for(let k=0;k<K.length;k++){if(poolTot(k)<30)continue;for(let s=0;s<NS;s++){if(!STOCK[s*K.length+k])continue;const o=allocate([k],[s],'replen',cfgNow(),weights(),{});if(o.length&&o[0].packType==='LOOSE'&&o[0].units>=4)return [k,s,o[0].units]}}return null})()`);
+  const kr = ev(`(()=>{for(let k=0;k<K.length;k++){if(poolTot(k)<30)continue;for(let s=0;s<NS;s++){if(!STOCK[s*K.length+k])continue;const o=allocate([k],[s],'replen',cfgNow(),weights(),{minSW:0});if(o.length&&o[0].packType==='LOOSE'&&o[0].units>=4)return [k,s,o[0].units]}}return null})()`);
   if (kr) {
     ev(`RULES.push({id:'t2',meta:{bc:S[${kr[1]}][0],type:'less',sku:K[${kr[0]}][0]}});indexRules()`);
-    const half = ev(`(()=>{const o=allocate([${kr[0]}],[${kr[1]}],'replen',cfgNow(),weights(),{});return o.length?o[0].units:0})()`);
+    const half = ev(`(()=>{const o=allocate([${kr[0]}],[${kr[1]}],'replen',cfgNow(),weights(),{minSW:0});return o.length?o[0].units:0})()`);
     console.log('  send-less replen units', kr[2], '->', half);
     ok(half < kr[2], 'send-less reduces replen quantity');
     ev(`RULES=RULES.filter(r=>r.id!=='t2');indexRules()`);
