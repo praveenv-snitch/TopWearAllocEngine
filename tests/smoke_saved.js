@@ -78,15 +78,38 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
     const lines = pairs.map(([bc, sku]) => ({ bc: +bc, sku, store: 'BC ' + bc, cat: 'SHIRTS', type: 'REPLEN', pack: 'LOOSE', units: 6, ros: 0.2, ev: 3, have: 2, design: 'Solid', colour: 'Navy', sleeve: 'Full' }));
     const meta = { name: 'QC past', date: ev(`(()=>{const a=D.perf.asOf;const t=new Date(Date.parse(a)-13*86400000);return t.toISOString().slice(0,10)})()`), stores: 1, skus: 1, units: lines.length * 6 };
     store.set('alloc:' + pid, { v: JSON.stringify({ meta, lines, csv: ['H'] }), meta, exp: null });
+    // B2B tracking: every line ordered and inwarded on the allocation date (inward day 0) -> same numbers as before
+    const mk = (inw, ver, st) => ev(`D.b2bm={asOf:D.perf.asOf,window:7,verify:80,a:{'${pid}':{s:{rows:${lines.length},found:${lines.length},units:${lines.length * 6},foundUnits:${lines.length * 6},pct:${ver ? 100 : 40},verified:${ver},qtyExc:0,facExc:0,stage:{0:0,1:0,2:0,3:${lines.length * 6}},label:'inwarded',full:true,orderDays:0,inwDays:${inw},transitDays:${inw}},
+      r:${JSON.stringify(lines.map(l => [l.bc, l.sku + '-M', 6, 'SAPL-WH2', 6, 'SAPL-WH2', st, 0, st === 3 ? inw : null, 'ORD1']))}}}}`);
+    mk(0, true, 3);
     ev(`loadSaved()`); await tick(30);
     ev(`openSaved('${pid}')`); await tick(30);
-    const sold = pr.reduce((s, r) => s + r[3], 0), shown = d.querySelector('#savedDetail .kpi div:nth-child(2) b').textContent.replace(/,/g, '');
+    ok(/Engine-verified/.test(d.querySelector('#savedDetail').textContent) && /Ordered as allocated/.test(d.querySelector('#savedDetail').textContent), 'tracking card: verified + ordered as allocated');
+    $('savedQ').value = ''; $('savedQ').dispatchEvent(new w.Event('input'));
+    ok(/Inwarded/.test(d.querySelector('#savedList').textContent), 'status label in the Saved list');
+    const sold = pr.reduce((s, r) => s + r[3], 0), shown = d.querySelector('#perfBox .kpi div:nth-child(2) b').textContent.replace(/,/g, '');
     console.log('  analysis', pid, '| sold (D.perf)', sold, '| shown', shown, '| days', ev(`perfCalc(CACHE.get('${pid}'),'${pid}').days`));
     ok(+shown === sold, 'analysis sold = perf rows');
     ok(ev(`perfCalc(CACHE.get('${pid}'),'${pid}').days`) === 14, 'same-period days (alloc date..yesterday)');
     const proj = ev(`sum(perfCalc(CACHE.get('${pid}'),'${pid}').lines.map(l=>l.proj))`);
     ok(Math.abs(proj - lines.length * Math.min(0.2 * 14, 8)) < 1e-6, 'projection = ROS x days, capped at stock');
     ok(!!d.querySelector('#savedDetail svg polyline') && d.querySelectorAll('#savedDetail .bar').length > 0, 'charts drawn');
+    // inwarded on day 5: sales before the inward date are not counted, projection covers the 9 days since inward
+    mk(5, true, 3); ev(`openSaved('${pid}')`); await tick(30);
+    const s5 = pr.filter(r => r[2] >= 5).reduce((s, r) => s + r[3], 0), P5 = JSON.parse(ev(`JSON.stringify((p=>({sold:sum(p.lines.map(l=>l.sold)),proj:sum(p.lines.map(l=>l.proj))}))(perfCalc(CACHE.get('${pid}'),'${pid}')))`));
+    console.log('  inward day 5: sold', P5.sold, 'expected', s5, '| proj', P5.proj);
+    ok(P5.sold === s5 && Math.abs(P5.proj - lines.length * Math.min(0.2 * 9, 8)) < 1e-6, 'performance measured from the inward date');
+    ok(d.querySelector('#savedLines thead tr.fr select[data-c="Status"]'), 'Status filter on lines');
+    // in transit: not measured yet
+    mk(0, true, 2); ev(`openSaved('${pid}')`); await tick(30);
+    ok(ev(`perfCalc(CACHE.get('${pid}'),'${pid}').lines.every(l=>!l.measured&&l.sold===0)`) && d.getElementById('perfBox').style.display === 'none', 'in transit: performance waits for the inward');
+    // not matched (< 80 percent of rows in B2B): performance hidden, flagged as another / manual allocation
+    mk(0, false, 3); ev(`openSaved('${pid}')`); await tick(30);
+    ok(/Not matched/.test(d.querySelector('#savedDetail').textContent) && d.getElementById('perfBox').style.display === 'none', 'not matched: performance hidden');
+    // no B2B order at all
+    ev(`D.b2bm.a={}`); ev(`openSaved('${pid}')`); await tick(30);
+    ok(/No B2B order found/.test(d.querySelector('#savedDetail').textContent) && /Not placed yet/.test(d.querySelector('#savedList').textContent), 'not placed yet');
+    mk(0, true, 3); ev(`openSaved('${pid}')`); await tick(30);
     ok(d.querySelectorAll('#savedLines tbody tr').length === lines.length, 'lines table');
   } else console.log('  (no D.perf in this build: analysis numbers not checked)');
 
