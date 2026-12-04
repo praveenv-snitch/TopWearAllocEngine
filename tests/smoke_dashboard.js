@@ -383,5 +383,12 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
   ok(lq.loose > 0 && lq.bad === 0, 'loose lines = store ideal depth and ratio');
   ok(lq.d15 && lq.r13, 'edited depth 15 and edited ratio applied');
   ok(lq.pp, 'prepacks unchanged (2 packs)'); }
+// --- v15: min per store per FACILITY in the downloaded file (South WH1 / WH2 separately), fresh run default
+{ ev(`Object.assign(RF,{wh:'all',ftype:'fresh',sets:{},maxCol:'all',nrc:'yes',mrpMin:'',mrpMax:''});R.scope='filtered';R.units='auto';R.cat='both';R.per='same';R.order='best';PLAN.clear();runUI()`); $('aRun').click();
+  const fq = JSON.parse(ev(`(()=>{const rows=allocCsv(LAST),h=rows[0].split(','),bi=h.indexOf('BRANCH_CODE'),fi=h.indexOf('FACILITY'),qi=h.indexOf('QTY'),ti=h.indexOf('ITEM_TYPE'),di=h.indexOf('PREPACK_DEPTH');
+   const u=new Map();rows.slice(1).forEach(l=>{const c=l.split(',');const q=c[ti]==='PREPACK'?+c[di]:+c[qi];const key=c[bi]+'|'+c[fi];u.set(key,(u.get(key)||0)+q)});
+   const v=[...u.values()],facs=[...new Set([...u.keys()].map(k=>k.split('|')[1]))];return JSON.stringify({pairs:v.length,min:Math.min(...v),facs,held:LAST.whHeld.length,minSW:LAST.minSW})})()`));
+  console.log('  download per store x facility:', JSON.stringify(fq));
+  ok(fq.minSW === 15 && fq.pairs > 0 && fq.min >= 15, 'download: every store x facility >= 15 units (fresh run default)'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
