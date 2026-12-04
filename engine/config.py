@@ -194,6 +194,10 @@ PACKS = {
 FRESH_RUN = {"fill_budget": 1.10, "min_proj_30d": 2}
 # Replen (Store_Replen rules, SRU_RPL_3 / 5 / 6): own-SKU ROS x cover days x the SKU's 60-day size ratio - (stock + JIT);
 # a size with a need gets at least min_size; caps per size; own-zone WH only; the store must end with min_sizes sizes.
+# Saved allocations vs B2B_JOURNEY: orders within window_days of the allocation date are matched; >= verify_pct % of the
+# file's rows found = the order was placed from this allocation (otherwise it is treated as another / manual allocation)
+ALLOC_B2B = {"window_days": 7, "verify_pct": 80}
+
 REPLEN = {"cover_days": 15,
           "min_size": [1, 3, 4, 4, 3, 1, 3, 3, 3, 3],          # XS S M L XL XXL 3XL 4XL 5XL 6XL (only when there is a need)
           "max_size": [3, 6, 6, 6, 6, 3, 3, 3, 3, 3],          # fringe sizes 3, core sizes 6
