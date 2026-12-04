@@ -105,7 +105,19 @@ A daily-refreshed dashboard for Shirts + T-shirts offline allocation. Similar SK
   cannot create / write tables), runs `engine/sql/alloc_perf.sql` (daily offline sales per saved store x SKU from the
   allocation date to yesterday IST, same exclusions as the engine) -> `D.perf {asOf, a:{id:[[bc,sku,dayOff,units,rev]]}}`
   and `D.rules` (fallback when the live API is unreachable). Dev: `TW_ALLOCS_FILE=<json>` and `TW_NO_LOG_TABLES=1`.
-- **Analysis**: projected for the same period = line ROS x days since allocation (capped at stock sent + stock before);
+- **B2B tracking** (`engine/sql/alloc_b2b.sql`, `alloc_log.b2b_match`): every row of the saved file (store x SKU code /
+  prepack code x qty x facility x type) is matched to `B2B_JOURNEY` (same FINAL_STORE, SKU code, TYPE FRESH = FRESH /
+  REPLEN = RPL, ORIGIN WH-STORE or blank, ORDER_DATE from the allocation date up to `ALLOC_B2B.window_days` = 7 later;
+  order key = ORDER_NAME, ORDER_NO is blank on pending orders). Only orders carrying >= 3 rows (and >= a tenth) of the
+  allocation count, so a stray manual order of one SKU is not taken as this allocation. Stage per row: 3 Inwarded
+  (DELIVERED + FINAL_STATUS INWARDED + INWARDED_DATE, WH-STORE), 2 In transit (PICKEDUP / INTRANSIT / OUTFORDELIVERY /
+  DELIVERED not yet inwarded), 1 Placed (any other status), 0 Not placed yet. >= `verify_pct` (80) % of rows found =
+  Engine-verified, otherwise "Not matched" (another / manual allocation; no performance shown). Also: ordered as
+  allocated vs partial (rows left out), qty / facility exceptions, median days allocation -> order -> inward.
+  -> `D.b2bm {asOf, window, verify, a:{id:{s:summary, r:[[bc,code,units,fac,b2bQty,b2bFac,stage,orderOff,inwOff,orders]]}}}`.
+- **Analysis**: sales and projection count only from each line's **inward date** (a line is inwarded when all its size /
+  pack rows are); lines not yet inwarded are not measured. Without D.b2bm (older builds) the allocation date is used.
+  Projected for the same period = line ROS x days since inward (capped at stock sent + stock before);
   KPIs, cumulative actual vs projected chart, by store / SKU / evidence tier, below-projection (14+ days, < 50%) and
   beating-projection (> 150%) lists. Replen sales include stock the store already had; fresh sell-through is exact.
 - **Remarks -> rules**: per line, a rule type (don't send SKU / design / metafield / colour / sleeve / fit / collar /
