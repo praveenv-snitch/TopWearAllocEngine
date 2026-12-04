@@ -379,7 +379,7 @@ def main():
     from engine import alloc_log
     saved = alloc_log.build()
     payload = {
-        "perf": saved["perf"], "rules": saved["rules"],
+        "perf": saved["perf"], "rules": saved["rules"], "b2bm": saved.get("b2bm") or {"a": {}},
         "built": datetime.now(pytz.timezone("Asia/Kolkata")).strftime("%d %b %Y, %I:%M %p IST"),
         "fake": embeddings.FAKE, "imgPrefix": IMG_PREFIX, "cats": cats, "sizes": C.SIZES, "soft": soft,
         "tierTag": C.SIM["tier_tag"], "tierMult": C.SIM["tier_mult"], "damp": C.SIM["soft_boost_damping"],
