@@ -7,7 +7,7 @@
 // KV keys
 //   alloc:<id>  {meta, lines}  expires 35 days after saving; list metadata = meta (name, date, poc, stores, skus, units, by)
 //   rule:<id>   {}             the rule itself lives in the key metadata (small), optional expiry
-// Stock block: a saved allocation reserves its WH stock (prepack codes + loose units per SKU x zone x size + loose fresh
+// Stock block: a saved allocation reserves its WH stock (prepack codes + loose units per SKU x zone x size + loose f   resh
 // sets) until meta.blk (ms, 10:00 IST the next day). GET /api/reserved sums the active blocks; deleting releases them.
 const ALLOC_TTL = 35 * 86400;
 const MAX_ALLOC_BYTES = 2 * 1024 * 1024;
@@ -30,8 +30,20 @@ function authorised(request, env) {
 }
 
 // who is logged in: Cloudflare Access email when the site is behind Access, else the Basic-auth username
-function userOf(request) {
+// Access already authenticated the request, so the token is only read (not verified) to get the email for "Saved by"
+function accessEmail(request) {
   const em = request.headers.get("Cf-Access-Authenticated-User-Email");
+  if (em) return em;
+  const ck = (request.headers.get("Cookie") || "").match(/(?:^|;\s*)CF_Authorization=([^;]+)/);
+  const jwt = request.headers.get("Cf-Access-Jwt-Assertion") || (ck ? ck[1] : "");
+  try {
+    const p = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const e = JSON.parse(atob(p + "===".slice((p.length + 3) % 4))).email;
+    return /^[^@\s]+@[^@\s]+$/.test(e || "") ? e : "";
+  } catch (e) { return ""; }
+}
+function userOf(request) {
+  const em = accessEmail(request);
   if (em) return str(em, 80);
   const auth = request.headers.get("Authorization") || "";
   if (auth.startsWith("Basic ")) {
