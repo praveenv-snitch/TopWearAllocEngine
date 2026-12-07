@@ -21,7 +21,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   const html = fs.readFileSync(process.argv[2] || 'index.html', 'utf8');
   const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://topwear.test/',
     beforeParse(w) {
-      w.fetch = async (u, o = {}) => { const r = await worker.fetch(new Request(new URL(u, 'https://topwear.test/'), { method: o.method || 'GET', headers: o.headers, body: o.body }), env);
+      w.fetch = async (u, o = {}) => { const r = await worker.fetch(new Request(new URL(u, 'https://topwear.test/'), { method: o.method || 'GET', headers: { ...(o.headers || {}), Authorization: 'Basic ' + Buffer.from('qc.user@snitch.co.in:pw').toString('base64') }, body: o.body }), env);
         const t = await r.text(); return { ok: r.ok, status: r.status, json: async () => JSON.parse(t) }; };
       w.confirm = () => true; w.alert = m => errs.push('alert: ' + m);
       w.addEventListener('error', e => errs.push(e.message));
@@ -37,7 +37,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   console.log('  suggested name:', name);
   ok(/^\d\d-\d\d-\d\d_[A-Z0-9-]+_[0-9+-]+_\d+$/.test(name), 'name format DD-MM-YY_POC_codes_qty');
   const units = +name.split('_').pop();
-  $('svBy').value = 'QC';
+  ok($('svBy').value === 'qc.user@snitch.co.in' && $('svBy').readOnly, 'Saved by = logged-in user (read-only)');
   $('svSave').click(); await tick(30);
   ok($('saveDlg').style.display === 'none', 'dialog closes after save');
   const keys = [...store.keys()].filter(k => k.startsWith('alloc:'));
@@ -45,6 +45,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   const saved = JSON.parse(store.get(keys[0]).v), sid = keys[0].slice(6);
   ok(saved.lines.length > 0 && Math.abs(saved.lines.reduce((s, l) => s + l.units, 0) - units) === 0, 'saved units = name qty');
   ok(store.get(keys[0]).exp - Date.now() / 1000 > 34.9 * 86400, '35-day expiry set');
+  ok(saved.meta.by === 'qc.user@snitch.co.in', 'saved by stored server-side from the login');
   let dl = null; w.downloadCsv = (rows, file) => { dl = { rows, file }; };
   ev(`closeSave();tabGo('saved')`); await tick(30);
   ok(d.querySelectorAll('#savedList tbody tr').length === 1, 'listed in Saved allocations');
