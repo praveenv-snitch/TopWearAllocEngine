@@ -184,9 +184,9 @@ def b2b_match(cur, allocs):
         if on:
             raw[aid][(int(bc), code)][2].append((on, int(bq or 0), bf or "", int(st or 1), oo, io))
             cnt.setdefault(aid, {}).setdefault((int(bc), on), set()).add(code)
-    by, sos = {}, {}
+    by, sos, nsfs = {}, {}, {}
     for aid, picks in raw.items():
-        nst, nsf = {}, {}            # file rows per store, and rows / units per store x facility (one SO per such pair)
+        nst, nsf = {}, nsfs.setdefault(aid, {})   # file rows per store, and rows / units per store x facility (one SO per pair)
         for (bc, _), (units, fac, _) in picks.items():
             nst[bc] = nst.get(bc, 0) + 1
             for f_ in fac.split("/"):
@@ -221,13 +221,12 @@ def b2b_match(cur, allocs):
                                "orderDays": _median([r[7] for r in f]), "inwDays": _median([r[8] for r in f]),
                                "transitDays": _median([r[8] - r[7] for r in f if r[8] is not None and r[7] is not None])},
                          "r": rows,
-                         # [order, bc, facility, rows, units, stage, order day, inward day] (days from the allocation date)
-                         # [order, bc, facility, matched rows, units, stage, order day, inward day, file rows, file units]
+                         # [order, bc, facility, matched rows, units in SO, stage, order day, inward day, file rows, file units]
                          # file rows / units = the file's rows for this store x facility (the pair the SO is created for)
                          "o": sorted([[k, o["bc"], "/".join(sorted(o["fac"])), o["rows"], o["qty"], o["st"], o["od"],
                                        o["inw"] if o["st"] == 3 else None,
-                                       sum(nsf.get((o["bc"], f_), [0, 0])[0] for f_ in o["fac"]),
-                                       sum(nsf.get((o["bc"], f_), [0, 0])[1] for f_ in o["fac"])]
+                                       sum(nsfs[aid].get((o["bc"], f_), [0, 0])[0] for f_ in o["fac"]),
+                                       sum(nsfs[aid].get((o["bc"], f_), [0, 0])[1] for f_ in o["fac"])]
                                       for k, o in sos.get(aid, {}).items()], key=lambda x: (x[1], x[0]))}
     print("  B2B match: %d allocations, %d rows, %d verified" % (len(out["a"]), len(res), sum(1 for v in out["a"].values() if v["s"]["verified"])))
     return out
