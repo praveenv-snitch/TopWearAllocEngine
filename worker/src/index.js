@@ -29,6 +29,17 @@ function authorised(request, env) {
   return pass === env.SITE_PASSWORD;
 }
 
+// who is logged in: Cloudflare Access email when the site is behind Access, else the Basic-auth username
+function userOf(request) {
+  const em = request.headers.get("Cf-Access-Authenticated-User-Email");
+  if (em) return str(em, 80);
+  const auth = request.headers.get("Authorization") || "";
+  if (auth.startsWith("Basic ")) {
+    try { return str(atob(auth.slice(6)).split(":")[0].trim(), 80); } catch (e) { return ""; }
+  }
+  return "";
+}
+
 async function listAll(env, prefix) {
   const out = [];
   let cursor;
@@ -49,7 +60,8 @@ async function readBody(request) {
 }
 
 async function api(request, env, path) {
-  const m = request.method;
+  const m = request.method, who = userOf(request);
+  if (path === "/api/me" && m === "GET") return json({ user: who });
   // ---- saved allocations
   if (path === "/api/allocs" && m === "GET") return json(await listAll(env, "alloc:"));
   if (path === "/api/allocs" && m === "POST") {
@@ -58,7 +70,7 @@ async function api(request, env, path) {
     if (!b || !b.meta || !Array.isArray(b.lines) || !b.lines.length || b.lines.length > 50000) return json({ error: "meta and lines required" }, 400);
     const x = b.meta, id = newId();
     const meta = { name: str(x.name, 120), date: str(x.date, 10), poc: str(x.poc, 40), stores: +x.stores || 0, skus: +x.skus || 0,
-      units: +x.units || 0, by: str(x.by, 40), src: str(x.src, 20), created: Date.now(), blk: 0 };
+      units: +x.units || 0, by: who || str(x.by, 80), src: str(x.src, 20), created: Date.now(), blk: 0 };
     const res = b.res && typeof b.res === "object" ? {
       loose: (Array.isArray(b.res.loose) ? b.res.loose : []).filter(r => Array.isArray(r) && r.length === 3 && Array.isArray(r[2]))
         .map(r => [str(r[0], 40), r[1] ? 1 : 0, r[2].slice(0, 10).map(v => Math.max(0, parseInt(v, 10) || 0))]),
@@ -98,7 +110,7 @@ async function api(request, env, path) {
     try { b = await readBody(request); } catch (e) { return json({ error: "body must be JSON" }, 400); }
     const bc = parseInt(b && b.bc, 10), type = str(b && b.type, 12);
     if (!(bc > 0) || !RULE_TYPES.includes(type)) return json({ error: "bc and a valid type required" }, 400);
-    const rule = { bc, type, value: str(b.value, 80), sku: str(b.sku, 40), text: str(b.text, 300), by: str(b.by, 40),
+    const rule = { bc, type, value: str(b.value, 80), sku: str(b.sku, 40), text: str(b.text, 300), by: who || str(b.by, 80),
       alloc: str(b.alloc, 32), store: str(b.store, 60), cat: str(b.cat, 12), created: Date.now() };
     const days = parseInt(b.days, 10), id = newId();
     const opts = { metadata: rule };
