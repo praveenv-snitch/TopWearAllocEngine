@@ -175,20 +175,29 @@ def b2b_match(cur, allocs):
                "column6 AS UNITS, column7 AS FAC, column8 AS LTYPE FROM VALUES " + ", ".join(["(%s, %s, %s, %s, %s, %s, %s, %s)"] * len(ch)) + ")")
         cur.execute(tmpl.replace("{PICKS}", src).replace("{WINDOW}", str(int(cfg["window_days"]))), tuple(x for t in ch for x in t))
         res += cur.fetchall()
-    # keep the orders that carry this allocation: an order with only a stray row or two of the same store x code is a
-    # different (manual) order and does not count as this allocation being placed
+    # keep the orders that carry this allocation: B2B creates one sale order per store x facility, so an order counts when
+    # it carries >= 3 rows (and >= a tenth) of that store's rows in the file; a stray order with a row or two of the same
+    # store x code is a different (manual) order and does not count as this allocation being placed
     raw, cnt = {}, {}
     for aid, bc, code, units, fac, lt, on, bq, bf, st, oo, io in res:
         raw.setdefault(aid, {}).setdefault((int(bc), code), [int(units), fac or "", []])
         if on:
             raw[aid][(int(bc), code)][2].append((on, int(bq or 0), bf or "", int(st or 1), oo, io))
-            cnt.setdefault(aid, {}).setdefault(on, set()).add((int(bc), code))
-    by = {}
+            cnt.setdefault(aid, {}).setdefault((int(bc), on), set()).add(code)
+    by, sos = {}, {}
     for aid, picks in raw.items():
-        n = len(picks)
-        main = {o for o, ks in cnt.get(aid, {}).items() if len(ks) >= max(3, 0.1 * n) or len(ks) == n}
+        nst = {}
+        for bc, _ in picks:
+            nst[bc] = nst.get(bc, 0) + 1
+        main = {k for k, cs in cnt.get(aid, {}).items() if len(cs) >= max(3, 0.1 * nst[k[0]]) or len(cs) == nst[k[0]]}
         for (bc, code), (units, fac, ms) in picks.items():
-            ms = [m for m in ms if m[0] in main]
+            ms = [m for m in ms if (bc, m[0]) in main]
+            for m in ms:            # per sale order: store, facility, rows, units, lowest stage, order / inward day
+                o = sos.setdefault(aid, {}).setdefault(m[0], {"bc": bc, "fac": set(), "rows": 0, "qty": 0, "st": 3, "od": None, "inw": None})
+                o["fac"].add(m[2]); o["rows"] += 1; o["qty"] += m[1]; o["st"] = min(o["st"], m[3])
+                o["od"] = int(m[4]) if o["od"] is None else min(o["od"], int(m[4]))
+                if m[5] is not None:
+                    o["inw"] = int(m[5]) if o["inw"] is None else max(o["inw"], int(m[5]))
             if not ms:
                 by.setdefault(aid, []).append([bc, code, units, fac, 0, "", 0, None, None, ""])
                 continue
@@ -209,7 +218,10 @@ def b2b_match(cur, allocs):
                                "stage": su, "label": lab, "full": len(f) == n and all(r[4] == r[2] for r in f),
                                "orderDays": _median([r[7] for r in f]), "inwDays": _median([r[8] for r in f]),
                                "transitDays": _median([r[8] - r[7] for r in f if r[8] is not None and r[7] is not None])},
-                         "r": rows}
+                         "r": rows,
+                         # [order, bc, facility, rows, units, stage, order day, inward day] (days from the allocation date)
+                         "o": sorted([[k, o["bc"], "/".join(sorted(o["fac"])), o["rows"], o["qty"], o["st"], o["od"],
+                                       o["inw"] if o["st"] == 3 else None] for k, o in sos.get(aid, {}).items()], key=lambda x: (x[1], x[0]))}
     print("  B2B match: %d allocations, %d rows, %d verified" % (len(out["a"]), len(res), sum(1 for v in out["a"].values() if v["s"]["verified"])))
     return out
 
