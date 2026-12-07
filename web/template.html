@@ -167,7 +167,7 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
 </section>
 <div id="infoDlg" class="modal" style="display:none" onclick="if(event.target===this)closeInfo()"><div class="mbox" style="width:min(640px,94vw);max-height:90vh;box-sizing:border-box"><div class="bar2" style="justify-content:space-between"><h2 id="infoT" style="margin:0"></h2><button class="b sm" onclick="closeInfo()" title="Close (Esc)">✕</button></div><div id="infoB" style="margin-top:10px;max-height:70vh;overflow:auto"></div></div></div>
 <div id="saveDlg" class="modal" style="display:none"><div class="mbox"><h2>Save allocation</h2>
- <label class="fl">Name<input id="svName" maxlength="120"></label><label class="fl">Saved by<input id="svBy" maxlength="40" placeholder="your name (optional)"></label>
+ <label class="fl">Name<input id="svName" maxlength="120"></label><label class="fl">Saved by<input id="svBy" maxlength="80" placeholder="your email"></label>
  <div class="mut" id="svSum" style="margin:6px 0"></div><div class="hint">Saved for 35 days, then deleted automatically. The file you download from Saved allocations is exactly this allocation.</div>
  <div class="bar2" style="margin-top:12px;justify-content:flex-end"><span class="mut" id="svMsg" style="margin-right:auto"></span><button class="b" id="svCancel">Close</button><button class="b p" id="svSave">Save</button></div></div></div>
 </main>
@@ -1384,9 +1384,11 @@ function blockNote(){if(!RES.live||!RES.allocs.length)return '';const u=sum(RES.
 function toast(msg){document.querySelectorAll('.toast').forEach(x=>x.remove());const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');
  t.innerHTML=msg+'<button title="Close" aria-label="Close">×</button>';t.querySelector('button').onclick=()=>t.remove();document.body.appendChild(t);setTimeout(()=>t.remove(),5000)}
 let SAVE_OUT=null,SAVE_SRC='';
+// logged-in user (email) from the Worker: Cloudflare Access email or the login username; saved as "Saved by"
+let ME='';async function loadMe(){try{const r=await api('me');ME=String(r.user||'')}catch(e){ME=''}}
 function openSave(out,src){if(!out||!out.length){alert('Nothing to save: run an allocation first.');return}SAVE_OUT=out;SAVE_SRC=src;
  const d=document.getElementById('saveDlg'),stores=new Set(out.map(r=>r.si)).size,skus=new Set(out.map(r=>r.k)).size;
- d.querySelector('#svName').value=allocName(out);d.querySelector('#svBy').value=LS.get('tw_by','');
+ d.querySelector('#svName').value=allocName(out);const bi=d.querySelector('#svBy');bi.value=ME||LS.get('tw_by','');bi.readOnly=!!ME;bi.title=ME?'Logged-in user (set by the site login)':'';
  d.querySelector('#svSum').innerHTML=`${f0(sum(out.map(r=>r.units)))} units · ${stores} store${stores>1?'s':''} · ${skus} SKU${skus>1?'s':''} · ${out.length} lines`;
  d.querySelector('#svMsg').textContent=API_OK?'':'Open the live site to save (this is a local copy).';d.style.display='flex';d.querySelector('#svName').focus()}
 async function doSave(){const d=document.getElementById('saveDlg'),msg=d.querySelector('#svMsg'),out=SAVE_OUT;let name=d.querySelector('#svName').value.trim();
@@ -1416,7 +1418,7 @@ function soldMap(id){const m=new Map(),d=new Map();for(const [bc,sku,off,u,rev] 
 const SO_OPEN=new Set();
 function soToggle(id){SO_OPEN.has(id)?SO_OPEN.delete(id):SO_OPEN.add(id);renderSaved()}
 function soRow(x,so){const d0=x.meta.date,n=12;   // Saved list columns with tracking on
- return `<tr class="sorow"><td></td><td colspan="${n-1}" style="background:#f8fafc;padding:6px 10px"><table class="mini2"><thead><tr><th>Sale order</th><th>Store</th><th>Facility</th><th class="n" title="Rows of the file for this store x facility (the pair this sale order is created for) found in the order">Match</th><th class="n" title="Units in the sale order / units in the file for this store x facility">Units ordered / in file</th><th>Status</th><th>Ordered</th><th>Inwarded</th><th class="n" title="Days from order to inward at the store">Days</th></tr></thead><tbody>${
+ return `<tr class="sorow"><td></td><td colspan="${n-1}" style="background:#f8fafc;padding:6px 10px"><table class="mini2"><thead><tr><th>Sale order</th><th>Store</th><th>Facility</th><th class="n" title="Rows of the file for this store x facility (the pair this sale order is created for) found in the order">Match</th><th class="n" title="Units in the sale order / units in the allocation output for this store x facility">In SO / in output</th><th>Status</th><th>Ordered</th><th>Inwarded</th><th class="n" title="Days from order to inward at the store">Days</th></tr></thead><tbody>${
   so.map(o=>`<tr><td><b>${esc(o[0])}</b></td><td>${esc(bcName(o[1]))}</td><td>${esc(o[2])}</td><td class="n" title="${o[3]} of ${o[8]??'–'} file rows">${o[8]?`<span class="${o[3]/o[8]<0.8?'warn':''}">${(o[3]/o[8]*100).toFixed(1)}%</span>`:'–'}</td><td class="n">${f0(o[4])} / ${o[9]!=null?f0(o[9]):'–'}</td><td>${stChip(o[5])}</td>
    <td class="mut">${o[6]!=null?esc(addDays(d0,o[6])):'–'}</td><td class="mut">${o[7]!=null?esc(addDays(d0,o[7])):'–'}</td><td class="n">${o[7]!=null&&o[6]!=null?o[7]-o[6]:'–'}</td></tr>`).join('')}</tbody></table></td></tr>`}
 function listSold(id){const b=b2bOf(id),p=perfOf(id);if(!b||!b.s.verified||!p)return null;const T=b2bLines(id);let u=0,any=false;
@@ -1587,5 +1589,5 @@ document.getElementById('rulesQ').oninput=e=>{RQ=e.target.value;renderRules()};
 document.getElementById('svSave').onclick=doSave;document.getElementById('svCancel').onclick=closeSave;
 document.getElementById('saveDlg').onclick=e=>{if(e.target.id==='saveDlg')closeSave()};
 document.querySelector('nav button[data-t="saved"]').addEventListener('click',()=>{loadSaved();loadRules()});
-renderRules();if(API_OK){loadRules();loadReserved().then(()=>{if(RES.allocs.length&&CUR!==null)renderPlacement()})}
+renderRules();if(API_OK){loadMe();loadRules();loadReserved().then(()=>{if(RES.allocs.length&&CUR!==null)renderPlacement()})}
 </script></body></html>
