@@ -189,6 +189,11 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   { const v = JSON.parse(store.get(keys[0]) ? store.get(keys[0]).v : '{}'); }
   store.set('alloc:expired01', { v: JSON.stringify({ meta: { name: 'old', blk: Date.now() - 1000 }, lines: [], res: { loose: [['X', 0, [9]]], codes: ['PP6-X-1'], fso: [] } }), meta: { name: 'old', blk: Date.now() - 1000 }, exp: null });
   ev('loadReserved()'); await tick(30); ok(ev('RES.allocs.length') === 0, 'expired block ignored');
+  // Cloudflare Access: email from the header, or from the CF_Authorization token
+  { const tok = 'x.' + Buffer.from(JSON.stringify({ email: 'merch@snitch.co.in' })).toString('base64url') + '.y';
+    const me1 = await (await worker.fetch(new Request('https://t/api/me', { headers: { 'Cf-Access-Authenticated-User-Email': 'a@snitch.co.in' } }), env)).json();
+    const me2 = await (await worker.fetch(new Request('https://t/api/me', { headers: { Cookie: 'x=1; CF_Authorization=' + tok } }), env)).json();
+    ok(me1.user === 'a@snitch.co.in' && me2.user === 'merch@snitch.co.in', 'Access login email read (header and token)'); }
   // worker rejects bad input
   const bad = await worker.fetch(new Request('https://t/api/rules', { method: 'POST', body: JSON.stringify({ bc: 'x', type: 'drop' }) }), env);
   ok(bad.status === 400, 'worker rejects a bad rule');
