@@ -118,6 +118,42 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
     ok(/No B2B order found/.test(d.querySelector('#savedDetail').textContent) && /Not placed yet/.test(d.querySelector('#savedList').textContent), 'not placed yet');
     ok(!d.querySelector('#savedList .sotog'), 'no expand when not placed');
     mk(0, true, 3); ev(`openSaved('${pid}')`); await tick(30);
+    // ---- one sale order: Analyse filtered to that store x facility, feedback -> store rule
+    { const bc0 = lines[0].bc, n0 = lines.filter(l => l.bc === bc0).length;
+      ev(`D.b2bm.a['${pid}'].o=[['ORD1',${bc0},'SAPL-WH2',${n0},${n0 * 6},3,0,0,${n0},${n0 * 6}]]`);
+      ev(`openSO('${pid}','ORD1')`); await tick(40);
+      const so = JSON.parse(ev(`JSON.stringify({n:CACHE.get('${pid}~ORD1').lines.length,bcs:[...new Set(CACHE.get('${pid}~ORD1').lines.map(l=>l.bc))],sold:sum(perfCalc(CACHE.get('${pid}~ORD1'),'${pid}~ORD1').lines.map(l=>l.sold))})`));
+      const soldBc = pr.filter(r => r[0] === bc0).reduce((x, r) => x + r[3], 0);
+      console.log('  SO view:', JSON.stringify(so), '| sold at that store', soldBc);
+      ok(so.n === n0 && so.bcs.length === 1 && so.bcs[0] === bc0 && so.sold === soldBc, 'SO view = that store x facility only');
+      ok(/Sale order ORD1/.test(d.querySelector('#savedDetail').textContent) && /whole allocation/.test(d.querySelector('#savedDetail').textContent), 'SO header + back link');
+      ev(`soFeedback('${pid}','ORD1')`); await tick(10);
+      $('fbText').value = 'navy does not move here'; $('fbText').dispatchEvent(new w.Event('input'));
+      $('fbType').value = 'colour'; $('fbType').dispatchEvent(new w.Event('change'));
+      ok([...$('fbVal').options].map(o => o.value).includes('Navy'), 'value list from this SO');
+      d.querySelector('#fbExp button[data-d="30"]').click();
+      $('fbSave').click(); await tick(40);
+      const fk = [...store.keys()].filter(k => k.startsWith('rule:')).find(k => store.get(k).meta.so === 'ORD1');
+      const fm = fk && store.get(fk).meta;
+      ok(fm && fm.type === 'colour' && fm.value === 'Navy' && +fm.bc === bc0 && fm.allocName === 'QC past' && fm.exp > Date.now() / 1000 + 29 * 86400 && !store.get(fk).exp, 'feedback saved as a store rule (SO, allocation name, 30-day expiry in metadata)');
+      ok(/ORD1/.test(d.querySelector('#rulesBox').textContent), 'feedback listed in Store rules with its SO');
+      const si0 = ev(`S.findIndex(s=>s[0]===${bc0})`);
+      ok(ev(`(()=>{const k=K.findIndex(a=>W[a[10]]==='Navy');const h=ruleHit(${si0},k);return !!(h&&h.block&&h.block.so==='ORD1')})()`), 'engine follows the feedback rule at that store');
+      ev(`RULES.push({id:'lessx1',meta:{bc:${bc0},type:'less',attr:'colour',value:'Black',store:'x'}});indexRules()`);
+      ok(ev(`(()=>{const k=K.findIndex(a=>W[a[10]]==='Black');const h=ruleHit(${si0},k);return !!(h&&h.less)})()`), 'send less by attribute value');
+      ev(`RULES=RULES.filter(r=>r.id!=='lessx1');indexRules()`);
+      // the allocation is deleted: the rule stays, keeps working and stays listed with the allocation name
+      const keep = store.get('alloc:' + pid); ev(`delSaved('${pid}')`); await tick(40);
+      ok(!store.has('alloc:' + pid) && store.has(fk), 'rule kept after the allocation is deleted');
+      ev(`loadRules()`); await tick(30);
+      ok(/QC past/.test(d.querySelector('#rulesBox').textContent), 'listed with the allocation name after delete');
+      // expired rules stay listed (marked), the engine ignores them
+      ev(`RULES.push({id:'oldx01',meta:{bc:${bc0},type:'colour',value:'Navy',store:'x',text:'old',created:Date.now()-90*864e5,exp:Math.floor(Date.now()/1000)-86400}});indexRules();renderRules()`);
+      ok(/expired/.test(d.querySelector('#rulesBox').textContent) && ev(`(RULE_BC.get(${bc0})||[]).every(r=>r.id!=='oldx01')`), 'expired rule listed, not applied');
+      ev(`RULES=RULES.filter(r=>r.id!=='oldx01');indexRules();renderRules()`);
+      // restore for the next checks: the allocation back, the feedback rule removed
+      store.set('alloc:' + pid, keep); store.delete(fk); ev(`RULES=RULES.filter(r=>(r.meta||{}).so!=='ORD1');indexRules();renderRules();loadSaved()`); await tick(30);
+      ev(`openSaved('${pid}')`); await tick(30); }
     ok(d.querySelectorAll('#savedLines tbody tr').length === lines.length, 'lines table');
   } else console.log('  (no D.perf in this build: analysis numbers not checked)');
 
@@ -139,7 +175,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   ok(d.querySelector('#savedLines thead tr.fr select[data-c="Category"]') && d.querySelector('#savedLines tbody .skuhov'), 'saved lines: SKU hover + Category filter');
   $('rmSave').click(); await tick(30);
   const rk = [...store.keys()].filter(k => k.startsWith('rule:'));
-  ok(rk.length === 1 && store.get(rk[0]).meta.type === 'sleeve' && store.get(rk[0]).meta.value === L.sleeve && store.get(rk[0]).exp && Math.abs(store.get(rk[0]).exp - Date.now() / 1000 - 45 * 86400) < 86400 * 1.1, 'rule stored with the picked expiry');
+  ok(rk.length === 1 && store.get(rk[0]).meta.type === 'sleeve' && store.get(rk[0]).meta.value === L.sleeve && store.get(rk[0]).meta.exp && Math.abs(store.get(rk[0]).meta.exp - Date.now() / 1000 - 45 * 86400) < 86400 * 1.1 && /QC past|/.test(store.get(rk[0]).meta.allocName || ''), 'rule stored with the picked expiry (in metadata, kept after it expires)');
   ok(d.querySelectorAll('#savedLines .chip.rule').length >= 1 && d.querySelectorAll('#rulesBox tbody tr').length === 1, 'rule shown on the line and in Store rules');
   const si = ev(`S.findIndex(s=>s[0]===${L.bc})`);
   const chk = JSON.parse(ev(`(()=>{const ks=[...Array(K.length).keys()].filter(k=>CATS[K[k][1]]==='${L.cat}'&&W[K[k][47]]==='${L.sleeve}'&&poolTot(k)>0).slice(0,60);
@@ -182,8 +218,13 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   ev(`RULES.push({id:'t3',meta:{bc:${L.bc},type:'colour',value:'Navy',cat:'SHIRTS'}});indexRules()`);
   ok(/1 store rule/.test(ev(`storeRuleChip(${si})`)), 'store rule chip');
   // delete saved allocation -> its block is released
+  await worker.fetch(new Request('https://t/api/rules', { method: 'POST', body: JSON.stringify({ bc: 66, type: 'note', text: 'kept-remark-qc', alloc: sid, allocName: 'QC-KEEP', days: 30 }) }), env);
   ev(`delSaved('${sid}')`); await tick(30);
   ok(![...store.keys()].includes('alloc:' + sid), 'saved allocation deleted');
+  { const rk2 = [...store.keys()].filter(k => k.startsWith('rule:') && store.get(k).meta.alloc === sid && store.get(k).meta.text === 'kept-remark-qc');
+    ev(`loadRules()`); await tick(30);
+    ok(rk2.length === 1 && store.has(rk2[0]) && !store.get(rk2[0]).exp && /kept-remark-qc/.test(d.querySelector('#rulesBox').textContent) && /QC-KEEP/.test(d.querySelector('#rulesBox').textContent),
+      'line remark kept (no KV expiry) and still listed after its allocation is deleted'); }
   ok(ev('RES.allocs.length') === 0 && ev('RES.codes.size') === 0, 'block released on delete');
   // expired block is ignored
   { const v = JSON.parse(store.get(keys[0]) ? store.get(keys[0]).v : '{}'); }
