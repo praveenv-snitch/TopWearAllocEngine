@@ -322,7 +322,7 @@ const replenSizesOk=(k,si,split)=>{const st=STOCK[si*K.length+k],have=st&&st[9]?
  return split.filter((v,i)=>v+(have[i]||0)>0).length>=(PLUS_RE.test(K[k][0])?rc.min_sizes_plus:rc.min_sizes)};
 function buildLine(k,si,type,pool,p,cfg){
  const a=K[k],plus=PLUS_RE.test(a[0]),depth=pool.depth,ratio=depth?D.packs.prepack[String(depth)]:null;
- const pref=zoneWh(S[si][5]),order=pref<0?(poolUnits(pool,0)>=poolUnits(pool,1)?[0,1]:[1,0]):type==='REPLEN'?[pref]:[pref,1-pref];   // replen: own zone WH only
+ const pref=zoneWh(S[si][5]),order=pref<0?(poolUnits(pool,0)>=poolUnits(pool,1)?[0,1]:[1,0]):type==='REPLEN'||cfg.ownOnly?[pref]:[pref,1-pref];   // replen: own zone WH only; ownOnly = first pass
  const need=type==='REPLEN'?replenNeed(k,si):null,mx=D.replenCfg.max_size,ns=type==='FRESH'&&cfg.setsOf?cfg.setsOf(si):1;   // fresh: sets per style from the store's depth
  for(const z of order){
   if(ratio&&pool.packs[z]>0){
@@ -420,6 +420,9 @@ function allocate(ks,sts,mode,cfg,w,opts){opts=opts||{};const min=opts.minSW!=nu
 function allocate1(ks,sts,mode,cfg,w,opts){
  opts=opts||{};
  let EXH=false;const exPP=opts.exhaust==='prepacks';   // EXH = exhaust pass running
+ // own-zone WH first: pass 1 sends every line from the store's own-zone WH only; pass 2 (FB) lets the remaining lines
+ // fall back to the other zone, so a store never takes the other zone's stock while that zone's own stores still need it
+ let FB=opts.zone!=null,P2=false;const cfgOwn={...cfg,ownOnly:true};
  const ceil=(cfg.fill||120)/100,ceilHot=(cfg.fillHot||cfg.fill||120)/100,G=newGapState(),pools=new Map(),out=[];
  const poolOf=k=>{if(!pools.has(k)){const pl=opts.fresh?freshPool(k):placementPool(k);
   if(pl&&opts.pin&&opts.pin[k])for(const z of [0,1]){const pin=opts.pin[k].filter(c=>pl.codes[z].includes(c));pl.codes[z]=[...pin,...pl.codes[z].filter(c=>!pin.includes(c))]}
@@ -446,7 +449,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
  const maxC=opts.maxColours==null?Infinity:opts.maxColours,famSent=new Map(),ksSet=new Set(ks);
  const famFull=(si,k)=>{const st=famSent.get(si+'|'+famOf(k));return st&&!st.has(k)&&st.size>=maxC};
  const taken=new Set();        // one line per store x SKU (a family colour is never picked again by the greedy pass)
- const evalC=x=>{if(taken.has(x.si*K.length+x.k))return null;const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return null;if(x.type==='FRESH'&&famFull(x.si,x.k))return null;const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,cfg);if(!line||opts.banSW&&opts.banSW.has(x.si*2+line.z)||opts.banL&&opts.banL.has(x.si*K.length+x.k))return null;
+ const evalC=x=>{if(taken.has(x.si*K.length+x.k))return null;const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return null;if(x.type==='FRESH'&&famFull(x.si,x.k))return null;const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,FB?cfg:cfgOwn);if(!line||opts.banSW&&opts.banSW.has(x.si*2+line.z)||opts.banL&&opts.banL.has(x.si*K.length+x.k))return null;
   if(EXH&&exPP&&line.packType!=='PREPACK')return null;                      // exhaust prepacks only: loose stays in the WH
   if(x.less&&x.type==='REPLEN'){if(line.packType==='PREPACK'){if(line.packs>1){const n=Math.ceil(line.packs/2),r=D.packs.prepack[String(line.depth)];line.packs=n;line.split=r.map(v=>v*n);line.units=n*line.depth}}
    else{line.split=line.split.map(v=>Math.ceil(v/2));line.units=sum(line.split)}}            // store rule "send less": half the replen line
@@ -459,7 +462,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
   if(x.type==='FRESH'&&!x.force&&!famSent.has(x.si+'|'+famOf(x.k))){let need=line.units,n=1;
    for(const k2 of FAM.get(famOf(x.k))||[]){if(n>=maxC)break;if(k2===x.k||!ksSet.has(k2)||STOCK[x.si*K.length+k2]||taken.has(x.si*K.length+k2))continue;
     if(opts.ftype&&((opts.ftype==='fresh')===REPEAT.has(x.si*K.length+k2)))continue;const p2=poolOf(k2);if(!p2)continue;
-    const l2=buildLine(k2,x.si,'FRESH',p2,0,cfg);if(l2){need+=l2.units;n++}}
+    const l2=buildLine(k2,x.si,'FRESH',p2,0,FB?cfg:cfgOwn);if(l2){need+=l2.units;n++}}
    if(need>room)return null}
   const val=lineValue(x.f,line,x.type,g,w,maxStr,x.k,x.si);if(x.less)val.s*=0.5;return {line,val}};
  // store order: 'even' = every store gets its n-th line before any store its (n+1)-th; 'prio' = stores in rank order
@@ -480,7 +483,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
   if(g.slv[x.f.slv]!==undefined)g.slv[x.f.slv]-=line.units;line.split.forEach((v,i)=>g.size[i]-=v);
   const st=STOCK[x.si*K.length+x.k],have=st?st[2]+st[7]:0;
   out.push({k:x.k,si:x.si,f:x.f,type:x.type,have,s:val.s,comp:val.c,sold:val.sold,gapBefore:snap,...line,availBefore:before,availAfter:poolUnits(pool,line.z),
-   doiNow:x.f.p>0?have/x.f.p:-1,doiAfter:x.f.p>0?(have+line.units)/x.f.p:-1,family:!!x.force,exhaust:EXH,less:x.less?1:0});
+   doiNow:x.f.p>0?have/x.f.p:-1,doiAfter:x.f.p>0?(have+line.units)/x.f.p:-1,family:!!x.force,exhaust:EXH,less:x.less?1:0,pass:P2?2:1});
   if(x.type!=='FRESH')return;
   const fk=famOf(x.k),key=x.si+'|'+fk,sent=famSent.get(key)||new Set();sent.add(x.k);famSent.set(key,sent);
   if(x.force)return;
@@ -495,6 +498,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
   const kv=keyOf(x,e.val.s);if(heap.length&&kv<heap[0].v-1e-9){x.v=kv;push(x);continue}          // stale: re-queue with its updated value
   commit(x,e)}};
  run();
+ if(!FB){FB=P2=true;for(const x of cand){if(taken.has(x.si*K.length+x.k))continue;const e=evalC(x);if(e){x.v=keyOf(x,e.val.s);push(x)}}run()}
  if(opts.exhaust){EXH=true;for(const si of sts)for(const c of [0,1]){const g=gaps(si,c);g.room=g.roomHot=1e9}   // budget lifted for every store in scope
   for(const x of cand){if(taken.has(x.si*K.length+x.k))continue;const e=evalC(x);if(e){x.v=keyOf(x,e.val.s);push(x)}}run();EXH=false}
  out.ruleSkips=skips;out.replenHeld=held;out.ruleLess=out.filter(r=>r.less).length;
@@ -1159,17 +1163,20 @@ function budgets(sts){const m=new Map(),per=[],spec=budgetSpec();for(const si of
  if(b.cats[0])m.set(si*2,b.cats[0]);if(b.cats[1])m.set(si*2+1,b.cats[1])}return {m,per}}
 // fresh-run SKU filters (store_avail.py filters): warehouse, fresh / repeat, prepack, depth, allocation status, SKU,
 // style, design, sleeve, fit, collar, material, MRP range, live year. Each list shows only values left by the other filters.
-const RF={wh:'all',ftype:'fresh',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'};let OPENMSX=null;
+const RF={wh:'all',ftype:'fresh',live:'',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'};let OPENMSX=null;
 const RFDEF=[['status','Allocation status','stock',k=>W[POOL[k][0]]||'–'],['depth','Prepack depth','stock',k=>POOL[k][4]?String(POOL[k][4]):'no prepack'],
  ['style','Style','prod',k=>W[K[k][11]]||'–'],['design','Design','prod',k=>W[K[k][8]]||'–'],['sleeve','Sleeve','prod',k=>W[K[k][7]]||'–'],
  ['fit','Fit','prod',k=>W[K[k][5]]||'–'],['collar','Collar','prod',k=>W[K[k][4]]||'–'],['material','Material','prod',k=>W[K[k][6]]||'–'],
  ['year','Live year','price',k=>(K[k][16]||'').slice(0,4)||'unknown']];
 const rfCats=()=>R.cat==='both'?[0,1]:[+R.cat];
+// live date window (rolling, from today): works with the Live year list, e.g. 2026 + Last 3 months = live in both
+const LIVE_WIN={m1:['Last month',30],m3:['Last 3 months',91],m6:['Last 6 months',182]};
 function rfPass(k,skip){const a=K[k],p=POOL[k];
  if(RF.wh!=='all'){const z=RF.wh==='north'?0:1;if(!(p[1][z]>0||p[5][z]>0))return false}
  const pp=p[5][0]+p[5][1]>0;if(RF.prepack==='yes'&&!pp||RF.prepack==='no'&&pp)return false;
  if(RF.nrc==='no'&&a[39]||RF.nrc==='only'&&!a[39])return false;
  if(RF.sku){const q=RF.sku.toUpperCase().split(/[\s,;]+/).filter(Boolean);if(q.length&&!q.some(x=>a[0].includes(x)))return false}
+ if(RF.live&&skip!=='live'){const d=daysSince(a[16]);if(d<0||d>LIVE_WIN[RF.live][1])return false}
  if(RF.mrpMin!==''&&a[13]<+RF.mrpMin)return false;if(RF.mrpMax!==''&&a[13]>+RF.mrpMax)return false;
  for(const [id,,,fn] of RFDEF){if(id===skip)continue;const st=RF.sets[id];if(st&&st.size&&!st.has(fn(k)))return false}return true}
 function poolSkus(){const cs=rfCats();return Object.keys(POOL).map(Number).filter(k=>cs.includes(K[k][1])&&rfPass(k))}
@@ -1189,12 +1196,14 @@ function renderRF(){
   +`<label class="fi" title="NRC = non-replenishable cut: size-broken at 1+ stores AND the WH can build fewer than 5 full size sets">NRC SKUs <select id="rfNrc"><option value="yes" ${RF.nrc==='yes'?'selected':''}>include</option><option value="no" ${RF.nrc==='no'?'selected':''}>exclude</option><option value="only" ${RF.nrc==='only'?'selected':''}>only NRC</option></select></label>`+g('stock');
  document.getElementById('rfProd').innerHTML=`<input id="rfSku" title="One or more SKU codes (or parts), separated by space or comma; press Enter" placeholder="SKU(s), e.g. 4MSS4407" value="${esc(RF.sku)}" style="width:200px">`
   +`<label class="fi" title="When a style goes to a store, its other available colours go with it. All = every available colour; a number caps the colours per style per store, chosen by the store's colour gap">Colours per style <select id="rfMaxCol">${['all',1,2,3,4,5,6,8].map(v=>`<option value="${v}" ${String(v)===String(RF.maxCol)?'selected':''}>${v==='all'?'all available':v==1?'1 (no family)':'max '+v}</option>`).join('')}</select></label>`+g('prod');
- document.getElementById('rfPrice').innerHTML=`<label class="fi">MRP ₹ <input id="rfMin" type="number" min="0" placeholder="min" value="${RF.mrpMin}" style="width:80px"> – <input id="rfMax" type="number" min="0" placeholder="max" value="${RF.mrpMax}" style="width:80px"></label>`+g('price');
+ const liveN=w=>base.filter(k=>rfPass(k,'live')&&(()=>{const d=daysSince(K[k][16]);return d>=0&&d<=LIVE_WIN[w][1]})()).length;
+ document.getElementById('rfPrice').innerHTML=`<label class="fi" title="SKUs that went live within this window, counted back from today (rolling 30 / 91 / 182 days). Combines with Live year: e.g. 2026 + Last 3 months = live in 2026 and in the last 3 months">Live <select id="rfLive"><option value="">any date</option>${Object.entries(LIVE_WIN).map(([v,[t]])=>`<option value="${v}" ${RF.live===v?'selected':''}>${t} (${liveN(v)})</option>`).join('')}</select></label><label class="fi">MRP ₹ <input id="rfMin" type="number" min="0" placeholder="min" value="${RF.mrpMin}" style="width:80px"> – <input id="rfMax" type="number" min="0" placeholder="max" value="${RF.mrpMax}" style="width:80px"></label>`+g('price');
  const root=document.getElementById('t-alloc');
  wireRadio(root,'rfwh',v=>{RF.wh=v;renderRF()});wireRadio(root,'rfft',v=>{RF.ftype=v;renderRF()});
  document.getElementById('rfPP').onchange=e=>{RF.prepack=e.target.value;renderRF()};
  document.getElementById('rfNrc').onchange=e=>{RF.nrc=e.target.value;renderRF()};
  document.getElementById('rfMaxCol').onchange=e=>{RF.maxCol=e.target.value;renderRF()};
+ document.getElementById('rfLive').onchange=e=>{RF.live=e.target.value;renderRF()};
  document.getElementById('rfSku').onchange=e=>{RF.sku=e.target.value.trim();renderRF()};
  document.getElementById('rfMin').onchange=e=>{RF.mrpMin=e.target.value;renderRF()};document.getElementById('rfMax').onchange=e=>{RF.mrpMax=e.target.value;renderRF()};
  root.querySelectorAll('.msx').forEach(m=>{const id=m.dataset.id;
@@ -1205,7 +1214,7 @@ function renderRF(){
  document.getElementById('rfCount').textContent=`${f0(poolSkus().length)} of ${f0(base.length)} fresh-pool SKUs match`;
  runPreview()}
 document.addEventListener('click',e=>{document.querySelectorAll('.msx.open').forEach(m=>{if(!m.contains(e.target)){m.classList.remove('open');OPENMSX=null}})});
-document.getElementById('rfClear').onclick=e=>{e.preventDefault();Object.assign(RF,{wh:'all',ftype:'fresh',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'});OPENMSX=null;renderRF()};
+document.getElementById('rfClear').onclick=e=>{e.preventDefault();Object.assign(RF,{wh:'all',ftype:'fresh',live:'',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'});OPENMSX=null;renderRF()};
 function runPreview(){const el=document.getElementById('aPreview');if(!el)return;const sts=scopeStores(),{per}=budgets(sts),q=per.filter(x=>sum(x[1].cats)>0);
  el.textContent=sts.length?`${sts.length} stores in scope · ${q.length} get fresh units · budget ${f0(sum(q.map(x=>sum(x[1].cats))))} units · ${poolSkus().length} fresh-pool SKUs`:'Pick the stores to run for.';
  // held-back stores, two cases, each with its own Force / Undo
@@ -1554,7 +1563,8 @@ async function openSaved(id){SEL=id.split('~')[0];renderSaved();const el=documen
   <div class="kpi" style="margin-top:10px"><div><b>${f0(sent)}</b><span>units sent</span></div><div><b>${f0(sold)}</b><span>${P.tracked?'sold since inward':'sold since '+esc(a.meta.date)}</span></div>
   <div title="Sold ÷ sent, capped per line"><b>${pc(sum(L.map(l=>Math.min(l.sold,l.units)))/Math.max(sent,1))}</b><span>sell-through</span></div>
   <div title="Fresh lines only: the store had none before, so every sale is from this allocation"><b>${fr.length?pc(frSold/Math.max(sum(fr.map(l=>l.units)),1)):'–'}</b><span>fresh sell-through</span></div>
-  <div title="Engine projection for the same ${P.days} days"><b>${f1(proj)}</b><span>projected, same days</span></div>
+  ${(()=>{const md=[...new Set(L.filter(l=>l.measured).map(l=>P.days-l.inw))].sort((x,y)=>x-y),dl=!P.tracked?P.days+' days since '+esc(a.meta.date):!md.length?'from inward':md.length===1?md[0]+' day'+(md[0]===1?'':'s')+' since inward':md[0]+'–'+md[md.length-1]+' days since inward';
+   return `<div title="What the engine expected these lines to sell over the same days the actual sales are counted: each line's daily rate (ROS) × ${P.tracked?'days from its inward date':'days from the allocation date'} to ${esc(P.asOf||'yesterday')}, capped at the stock sent + stock before"><b>${f1(proj)}</b><span>projected, ${dl}</span></div>`})()}
   <div title="Sold ÷ projected for the same days"><b>${proj>0?acc(sold,proj):'–'}</b><span>actual vs projected</span></div>
   <div><b>₹${f0(rev)}</b><span>revenue</span></div><div><b class="${zero?'warn':''}">${zero}</b><span>lines with no sale</span></div></div>
   <div class="hint" style="margin-top:6px">${P.tracked?`Sold = offline sales of the SKU at the store from the day it was <b>inwarded</b> (B2B) to yesterday; projected = the engine's rate for those same days. ${P.lines.filter(l=>l.measured).length} of ${P.lines.length} lines are inwarded and measured, the rest start when inwarded.`:'Sold = offline sales of the SKU at the store from the allocation date to yesterday.'} Replen lines also sell stock the store already had.${P.tracked?'':' Stock takes a few days to reach the store, so the first days usually trail the projection.'}</div>
