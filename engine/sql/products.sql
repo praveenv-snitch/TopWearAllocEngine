@@ -92,7 +92,7 @@ pp_codes AS (   -- live pack codes on hand: PP6-<style>-<colour>-<lot>... one ro
            SPLIT_PART(REGEXP_REPLACE(UPPER(SKU), '-[^-]+$', ''), '-', 3) s,
            TRY_TO_NUMBER(REGEXP_SUBSTR(UPPER(SKU), '^PP([0-9]+)', 1, 1, 'e')) depth,
            COUNT(DISTINCT UPPER(SKU)) codes
-    FROM SNITCH_DB.MAPLEMONK.LIVE_INV_WAREHOUSE_OFFLINE_REPLEN
+    FROM (SELECT FACILITY, "Item SkuCode" AS SKU, INVENTORY AS UNITS_ON_HAND FROM SNITCH_DB.MAPLEMONK.UNICOMMERCE_LIVE_INVENTORY)
     WHERE UPPER(SKU) LIKE 'PP%' AND COALESCE(UNITS_ON_HAND, 0) > 0      -- only packs physically on hand
     GROUP BY 1, 2, 3
 ),
