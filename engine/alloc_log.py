@@ -63,7 +63,8 @@ def read():
             allocs.append({"id": aid, "meta": v.get("meta", {}), "lines": v.get("lines", []), "csv": v.get("csv") or []})
         except Exception as e:                               # expired between list and get, or malformed
             print("  saved allocation %s skipped (%s)" % (aid, e))
-    rules = [{"id": k["name"][len("rule:"):], "meta": k.get("metadata") or {}, "exp": k.get("expiration")}
+    rules = [{"id": k["name"][len("rule:"):], "meta": k.get("metadata") or {},
+              "exp": k.get("expiration") or (k.get("metadata") or {}).get("exp") or None}
              for k in _kv_keys("rule:") if ID_RE.match(k["name"][len("rule:"):])]
     return allocs, rules
 
@@ -98,6 +99,8 @@ def _mirror(cur, rows, rules):
     cur.execute("""CREATE TABLE IF NOT EXISTS %s (RULE_ID VARCHAR, BC NUMBER, RULE_TYPE VARCHAR, RULE_VALUE VARCHAR,
         SKU VARCHAR, CATEGORY VARCHAR, REMARK VARCHAR, CREATED_BY VARCHAR, ALLOC_ID VARCHAR, STORE VARCHAR,
         CREATED_AT TIMESTAMP_LTZ, EXPIRES_AT TIMESTAMP_LTZ, SYNCED_AT TIMESTAMP_LTZ)""" % RULE_T)
+    for col in ("SO_CODE", "ALLOC_NAME", "RULE_ATTR"):       # added later: sale-order feedback, context after the 35-day delete
+        cur.execute("ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s VARCHAR" % (RULE_T, col))
     cur.execute("BEGIN")
     cur.execute("DELETE FROM %s" % LOG_T)
     if rows:
@@ -115,11 +118,12 @@ def _mirror(cur, rows, rules):
         ts = lambda v: datetime.fromtimestamp(v, timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if v else None
         rr.append((r["id"], bc, str(m.get("type", "")), str(m.get("value", "")), str(m.get("sku", "")), str(m.get("cat", "")),
                    str(m.get("text", "")), str(m.get("by", "")), str(m.get("alloc", "")), str(m.get("store", "")),
-                   ts((m.get("created") or 0) / 1000), ts(r.get("exp"))))
+                   ts((m.get("created") or 0) / 1000), ts(r.get("exp")), str(m.get("so", "")), str(m.get("allocName", "")),
+                   str(m.get("attr", ""))))
     if rr:
         cur.executemany("INSERT INTO %s (RULE_ID, BC, RULE_TYPE, RULE_VALUE, SKU, CATEGORY, REMARK, CREATED_BY, ALLOC_ID,"
-                        " STORE, CREATED_AT, EXPIRES_AT, SYNCED_AT) VALUES (%%s, %%s, %%s, %%s, %%s, %%s, %%s, %%s, %%s,"
-                        " %%s, %%s, %%s, CURRENT_TIMESTAMP())" % RULE_T, rr)
+                        " STORE, CREATED_AT, EXPIRES_AT, SO_CODE, ALLOC_NAME, RULE_ATTR, SYNCED_AT) VALUES (%%s, %%s, %%s,"
+                        " %%s, %%s, %%s, %%s, %%s, %%s, %%s, %%s, %%s, %%s, %%s, %%s, CURRENT_TIMESTAMP())" % RULE_T, rr)
     cur.execute("COMMIT")
 
 
@@ -253,7 +257,7 @@ def build():
         print("  [warn] saved allocations not read from KV: %s" % e)
         return out
     now = datetime.now(timezone.utc).timestamp()
-    out["rules"] = [r for r in rules if not r.get("exp") or r["exp"] > now]
+    out["rules"] = rules                     # expired rules stay listed (marked expired); the engine skips them
     rows = _clean(allocs)
     print("  saved allocations: %d (%d lines) | store rules: %d" % (len({r[0] for r in rows}), len(rows), len(out["rules"])))
     if not rows and not out["rules"]:
