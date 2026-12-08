@@ -287,7 +287,7 @@ ok(pe.partialLoose === 0, 'loose fresh = complete 12-unit set only');
 ok(pe.ppIncomplete === 0, 'fresh prepack lines always cover XS-XXL');
 ok(!pe.example || (pe.csvPP === pe.example.packs && pe.csvLoose >= 1), 'download: pack codes + loose XS/XXL rows');
 // --- v10: red loose sizes on prepack lines + legend, column filters
-ev(`BASKET=[];LS.set('tw_basket',[]);showSku(K[${ev(`(()=>{for(let k=0;k<K.length;k++)if(K[k][43]+K[k][44]>4&&sum(K[k][20])+sum(K[k][21])>40)return k;return 0})()`)}][0])`);
+ev(`PMIN=false;BASKET=[];LS.set('tw_basket',[]);showSku(K[${ev(`(()=>{for(let k=0;k<K.length;k++)if(K[k][43]+K[k][44]>4&&sum(K[k][20])+sum(K[k][21])>40)return k;return 0})()`)}][0])`);
 const fRow = d.querySelector('#pTbl .fr');
 ok(!!fRow && fRow.querySelectorAll('input').length === 4 && fRow.querySelectorAll('select').length === 6 && fRow.querySelector('select[data-c="Category"]'), 'filter row: 4 text + 6 dropdowns (incl. Category, Colour)');
 ok([...d.querySelectorAll('#pTbl thead th')].map(x => x.textContent.trim()).join('|').includes('SKU|Category|WH inward|Colour'), 'Category column after SKU');
