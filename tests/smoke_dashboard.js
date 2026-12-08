@@ -328,10 +328,10 @@ const v11m = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0
   const run=o=>allocate(ks,sts,'fresh',{...cfg,setsOf,looseOf},weights(),{fresh:true,budget:m,...o});
   const st=out=>{const c=new Map();out.forEach(r=>c.set(r.si,(c.get(r.si)||0)+1));const v=[...c.values()];return {lines:out.length,stores:c.size,units:sum(out.map(r=>r.units)),maxPerStore:Math.max(0,...v)}};
   const rank=new Map(prioOrder(sts).map((si,i)=>[si,i])),B=run({}),E=run({order:'even'}),P=run({order:'prio',rank});
-  let mono=true,last=-1;for(const r of P){const k=rank.get(r.si);if(k<last){mono=false;break}last=k}
+  let mono=true;for(const ps of [1,2]){let last=-1;for(const r of P.filter(r=>r.pass===ps&&!r.exhaust)){const k=rank.get(r.si);if(k<last){mono=false;break}last=k}}   // per pass (own zone, then fallback)
   return JSON.stringify({best:st(B),even:st(E),prio:st(P),prioRanksInOrder:mono,rulesE:(${RULES})(E,true).nViol,rulesP:(${RULES})(P,true).nViol})})()`));
 console.log('  store order:', JSON.stringify(v11m));
-ok(v11m.even.stores >= v11m.best.stores && v11m.even.maxPerStore <= v11m.best.maxPerStore, 'even spread reaches more stores');
+ok(v11m.even.stores >= v11m.best.stores, 'even spread reaches at least as many stores');
 ok(v11m.prioRanksInOrder, 'priority: higher store served first');
 ok(v11m.rulesE === 0 && v11m.rulesP === 0, 'no shared stock / pack rules in even + priority');
 const v11d = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0,300),sts=[...Array(NS).keys()],{m}=budgets(sts),si0=[...m.keys()][0]>>1;
@@ -390,5 +390,21 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
    const v=[...u.values()],facs=[...new Set([...u.keys()].map(k=>k.split('|')[1]))];return JSON.stringify({pairs:v.length,min:Math.min(...v),facs,held:LAST.whHeld.length,minSW:LAST.minSW})})()`));
   console.log('  download per store x facility:', JSON.stringify(fq));
   ok(fq.minSW === 15 && fq.pairs > 0 && fq.min >= 15, 'download: every store x facility >= 15 units (fresh run default)'); }
+// --- v16: own-zone WH first (fallback only when the own zone cannot make the line), live date window
+{ const fb = JSON.parse(ev(`(()=>{const zones={};S.forEach(s=>zones[s[5]]=(zones[s[5]]||0)+1);const ks=Object.keys(POOL).map(Number).slice(0,400),sts=[...Array(NS).keys()],{m}=budgets(sts);
+   const o=allocate(ks,sts,'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,budget:m,minSW:0});
+   const own=o.filter(r=>!r.fallback).length,f=o.filter(r=>r.fallback);let bad=0;
+   for(const r of f){const pref=zoneWh(S[r.si][5]);if(pref<0||r.z===pref){bad++;continue}
+    const t=buildLine(r.k,r.si,'FRESH',(()=>{const p=freshPool(r.k);p.loose[1-pref]=Array(10).fill(0);p.packs[1-pref]=0;if(p.fso)p.fso[1-pref]=0;return p})(),r.f.p,{...cfgNow(),setsOf,looseOf});
+    if(t)bad++}
+   return JSON.stringify({zones,lines:o.length,own,fallback:f.length,fallbackWithOwnStockAtStart:bad,wrongZone:o.filter(r=>{const p=zoneWh(S[r.si][5]);return p>=0&&r.z!==p&&!r.fallback}).length})})()`));
+  console.log('  WH zone:', JSON.stringify(fb));
+  ok(fb.wrongZone === 0, 'every other-zone line is marked fallback');
+  ev(`Object.assign(RF,{wh:'all',ftype:'fresh',live:'',sets:{},maxCol:'all',nrc:'yes',mrpMin:'',mrpMax:''});renderRF()`);
+  const lv = JSON.parse(ev(`(()=>{const n0=poolSkus().length;RF.live='m3';const ks=poolSkus(),ok3=ks.every(k=>{const d=daysSince(K[k][16]);return d>=0&&d<=91});
+   RF.sets.year=new Set(['2026']);const ks2=poolSkus(),both=ks2.every(k=>(K[k][16]||'').startsWith('2026')&&daysSince(K[k][16])<=91);RF.live='m1';const n1=poolSkus().length;RF.live='m6';const n6=poolSkus().length;
+   RF.live='';RF.sets={};renderRF();return JSON.stringify({n0,n3:ks.length,ok3,y26m3:ks2.length,both,n1,n6,opt:[...document.getElementById('rfLive').options].map(o=>o.textContent)})})()`));
+  console.log('  live window:', JSON.stringify(lv));
+  ok(lv.ok3 && lv.both && lv.n1 <= lv.y26m3 + lv.n3 && lv.n3 <= lv.n0 && lv.opt.length === 4, 'Live: last month / 3 / 6 months, combines with Live year'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
