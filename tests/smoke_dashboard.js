@@ -405,6 +405,11 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
    RF.sets.year=new Set(['2026']);const ks2=poolSkus(),both=ks2.every(k=>(K[k][16]||'').startsWith('2026')&&daysSince(K[k][16])<=91);RF.live='m1';const n1=poolSkus().length;RF.live='m6';const n6=poolSkus().length;
    RF.live='';RF.sets={};renderRF();return JSON.stringify({n0,n3:ks.length,ok3,y26m3:ks2.length,both,n1,n6,opt:[...document.getElementById('rfLive').options].map(o=>o.textContent)})})()`));
   console.log('  live window:', JSON.stringify(lv));
+  const lo = JSON.parse(ev(`(()=>{RF.sets={};RF.live='m3';renderRF();const off=document.getElementById('rfLive').disabled,reset=RF.live==='';
+   RF.sets.year=new Set(['2025']);renderRF();const off25=document.getElementById('rfLive').disabled;RF.sets.year=new Set(['2025','2026']);renderRF();const on=!document.getElementById('rfLive').disabled;
+   const ids=[...document.getElementById('rfPrice').querySelectorAll('[data-id="year"],#rfLive')].map(e=>e.id||e.dataset.id);RF.sets={};RF.live='';renderRF();return JSON.stringify({off,reset,off25,on,ids})})()`));
+  console.log('  live enable:', JSON.stringify(lo));
+  ok(lo.off && lo.reset && lo.off25 && lo.on && lo.ids.join() === 'year,rfLive', 'Live after Live year, active only when 2026 is selected');
   ok(lv.ok3 && lv.both && lv.n1 <= lv.y26m3 + lv.n3 && lv.n3 <= lv.n0 && lv.opt.length === 4, 'Live: last month / 3 / 6 months, combines with Live year'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
