@@ -237,7 +237,7 @@ const RULE_LABEL={sku:"Don't send this SKU",design:"Don't send this design",meta
  material:"Don't send this material",similar:"Don't send SKUs similar to this one",less:'Send less (half)',note:'Note only'};
 let RULES=(D.rules||[]).slice(),RULE_BC=new Map(),RULES_LIVE=false;
 function indexRules(){RULE_BC=new Map();const now=Date.now()/1000;
- for(const r of RULES){const m=r.meta||r;if(r.exp&&r.exp<now)continue;if(!RULE_BC.has(+m.bc))RULE_BC.set(+m.bc,[]);RULE_BC.get(+m.bc).push({...m,id:r.id,exp:r.exp})}}
+ for(const r of RULES){const m=r.meta||r,ex=r.exp||m.exp;if(ex&&ex<now)continue;if(!RULE_BC.has(+m.bc))RULE_BC.set(+m.bc,[]);RULE_BC.get(+m.bc).push({...m,id:r.id,exp:r.exp})}}
 indexRules();
 let KMAP=null;const kOf=c=>{if(!KMAP)KMAP=new Map(K.map((a,i)=>[a[0],i]));const k=KMAP.get(c);return k==null?-1:k};
 // "don't send similar": the SKU itself + its top similar SKUs (same list as the SKU similarity tab)
@@ -248,7 +248,7 @@ const ruleAttrVal=(type,k)=>type==='sku'?K[k][0]:RULE_ATTR[type]!=null?(W[K[k][R
 // -> null, {block:rule} or {less:rule}
 function ruleHit(si,k){const rs=RULE_BC.get(+S[si][0]);if(!rs)return null;const cat=CATS[K[k][1]];let less=null;
  for(const r of rs){if(r.type==='note')continue;if(r.cat&&r.cat!==cat&&r.type!=='sku')continue;
-  if(r.type==='less'){if(r.value?ruleAttrVal('design',k)===r.value:r.sku===K[k][0])less=r;continue}
+  if(r.type==='less'){if(r.value?ruleAttrVal(r.attr||'design',k)===r.value:r.sku===K[k][0])less=r;continue}
   if(r.type==='sku'?r.sku===K[k][0]:r.type==='similar'?simSet(r.sku).has(K[k][0]):ruleAttrVal(r.type,k)===r.value)return {block:r}}
  return less?{less}:null}
 function storeFactors(si,k){
@@ -284,7 +284,7 @@ function gapsOf(G,si,c,ceil,ceilHot){const key=si*2+c;let g=G.get(key);if(g)retu
 // ---------------------------------------------------------------- WH pools
 // Placement (tab 1): AVAILABILITY_MASTER_V2_MERGED loose sizes + helper prepacks (PREPACKS_ALLOCATION_HELPER_V1 ∩ live codes).
 // Fresh run (tab 2): AV_MASTER_HTMBASE fresh pool (store_avail.py): loose sizes after buffer, FULL_SIZE_OPTIONS (sets) and prepacks.
-// Every prepack sent carries a specific serial code that is on hand (LIVE_INV_WAREHOUSE_OFFLINE_REPLEN); codes are used once.
+// Every prepack sent carries a specific serial code that is on hand (UNICOMMERCE_LIVE_INVENTORY); codes are used once.
 const POOL=D.pool||{},PPC=D.ppCodes||{};
 // colour family = same style code, different colour (4MSS4407-01 / -02 / -03), the "obvious" siblings of the similarity tab
 const famOf=k=>K[k][0].split('-')[0],FAM=new Map();K.forEach((a,k)=>{const f=famOf(k);if(!FAM.has(f))FAM.set(f,[]);FAM.get(f).push(k)});
@@ -515,12 +515,12 @@ const ALLOC_TIPS={store:'Store name (excluded: no base stock or unmapped cluster
  size:'Share of this line\'s units that go into sizes the store is short of (stock size share below its weighted size-sales share) at the time the line is taken',
  clus:'Cluster sellability of this SKU: the cluster\'s average projected ROS per store ÷ the best cluster\'s (1.00 = top cluster). Per store, so clusters with more stores are not favoured',
  meta:'Metafield bucket: Shirts = design (e.g. Checks); T-shirts = collar | design (e.g. Polo | Solid)',
- codes:'Serial codes of the exact prepacks to pick (on hand in LIVE_INV_WAREHOUSE_OFFLINE_REPLEN). Each code is used once across the whole run',
+ codes:'Serial codes of the exact prepacks to pick (on hand in UNICOMMERCE_LIVE_INVENTORY). Each code is used once across the whole run',
  avail:'Units of this SKU left in that WH zone (loose + prepacks) before → after this line. Lines are taken best-first, so later lines see what is left',
  ok:'Fulfilment check: ✓ = every unit / pack code on this line was on hand when it was allocated',
  doi:'Days of inventory of THIS SKU at THIS store = stock ÷ projected ROS. "now" = before, "after" = after this allocation',cap:'Store DOI cap: 60 days in KA / DL / HR (WH states), 90 elsewhere'};
 // column filters for an allocation table (view only; KPIs / Download / Save use the whole allocation)
-const AF_COLS={Status:'sel',Store:'text',Rule:'text',Remark:'text',By:'sel',SKU:'text',Category:'sel',Cluster:'text',Meta:'text','Design / meta':'text',Colour:'sel',Sleeve:'sel',Type:'sel',Pack:'sel',WH:'sel',Evidence:'sel'};
+const AF_COLS={SO:'text',Allocation:'text',Status:'sel',Store:'text',Rule:'text',Remark:'text',By:'sel',SKU:'text',Category:'sel',Cluster:'text',Meta:'text','Design / meta':'text',Colour:'sel',Sleeve:'sel',Type:'sel',Pack:'sel',WH:'sel',Evidence:'sel'};
 const afNorm=(col,t)=>col==='Type'?t.split(/\s|·/)[0]:col==='Pack'?(/PP/.test(t)?'Prepack':'Loose'):col==='WH'?t.replace(/\(fallback\)/,'').trim():t.trim();
 function wireAllocFilters(el){const tbl=el.querySelector('table');if(!tbl)return;const ths=[...tbl.tHead.rows[0].cells],rows=[...tbl.tBodies[0].rows];
  const idx={};ths.forEach((th,i)=>{const n=th.textContent.trim();if(AF_COLS[n])idx[n]=i});if(!Object.keys(idx).length)return;
@@ -559,7 +559,7 @@ const SKU_SIZE={'3XL':'XXXL'};             // size suffix used in item codes (e.
 // units are taken from SAPL-WH2 / SAPL-WH1 stock size by size (largest stock first), splitting a size across both if needed.
 const FAC_N='SAPL-NORTH-TAURU',FAC_S='SAPL-WH2';
 // allocation -> CSV lines (header first); the same lines are frozen into a saved allocation so a re-download is identical
-// facility per unit: North = one WH; South = SAPL-WH1 / SAPL-WH2 from facility stock (LIVE_INV). Loose units go to the
+// facility per unit: North = one WH; South = SAPL-WH1 / SAPL-WH2 from facility stock (UNICOMMERCE_LIVE_INVENTORY). Loose units go to the
 // facility the store already picks from in this file when it has the stock (fewer, bigger orders), else the one with most.
 function facSplit(out){const fac=new Map(),used=new Map();
  const facOf=k=>{if(!fac.has(k)){const f=(D.facStock||{})[k]||{};fac.set(k,Object.entries(f).map(([n,a])=>[n,a.slice()]))}return fac.get(k)};
@@ -570,7 +570,7 @@ function facSplit(out){const fac=new Map(),used=new Map();
    if(!r.z){e.push({fac:FAC_N,code,qty:u,units:u,type:'LOOSE',sz,depth:''});use(r.si,FAC_N,u);return}
    const um=used.get(r.si)||new Map(),fs=facOf(r.k).slice().sort((p,q)=>((q[1][z]>=u)-(p[1][z]>=u))||((um.get(q[0])||0)-(um.get(p[0])||0))||(q[1][z]-p[1][z]));let left=u;
    for(const [n,st] of fs){if(left<=0)break;const t=Math.min(left,st[z]);if(t>0){st[z]-=t;left-=t;e.push({fac:n,code,qty:t,units:t,type:'LOOSE',sz,depth:''});use(r.si,n,t)}}
-   if(left>0){const n=fs.length?fs[0][0]:FAC_S;e.push({fac:n,code,qty:left,units:left,type:'LOOSE',sz,depth:'',chk:'CHECK: not in facility stock (LIVE_INV) — verify before picking'});use(r.si,n,left)}});   // fresh-pool and facility feeds differ
+   if(left>0){const n=fs.length?fs[0][0]:FAC_S;e.push({fac:n,code,qty:left,units:left,type:'LOOSE',sz,depth:'',chk:'CHECK: not in facility stock (UNICOMMERCE_LIVE_INVENTORY) — verify before picking'});use(r.si,n,left)}});   // fresh-pool and facility feeds differ
   return e})}
 function allocCsv(out){
  const hdr=['LINE_NO','BRANCH_CODE','STORE','CLUSTER','ZONE','FACILITY','SKU_CODE','QTY','ITEM_TYPE','SKU_GROUP','SIZE','PREPACK_DEPTH','CATEGORY','COLOUR','META','MRP','ALLOCATION_TYPE','COLOUR_FAMILY','EXHAUST_PASS','FACILITY_CHECK'];
@@ -1418,9 +1418,9 @@ function soldMap(id){const m=new Map(),d=new Map();for(const [bc,sku,off,u,rev] 
 const SO_OPEN=new Set();
 function soToggle(id){SO_OPEN.has(id)?SO_OPEN.delete(id):SO_OPEN.add(id);renderSaved()}
 function soRow(x,so){const d0=x.meta.date,n=12;   // Saved list columns with tracking on
- return `<tr class="sorow"><td></td><td colspan="${n-1}" style="background:#f8fafc;padding:6px 10px"><table class="mini2"><thead><tr><th>Sale order</th><th>Store</th><th>Facility</th><th class="n" title="Rows of the file for this store x facility (the pair this sale order is created for) found in the order">Match</th><th class="n" title="Units in the sale order / units in the allocation output for this store x facility">In SO / in output</th><th>Status</th><th>Ordered</th><th>Inwarded</th><th class="n" title="Days from order to inward at the store">Days</th></tr></thead><tbody>${
-  so.map(o=>`<tr><td><b>${esc(o[0])}</b></td><td>${esc(bcName(o[1]))}</td><td>${esc(o[2])}</td><td class="n" title="${o[3]} of ${o[8]??'–'} file rows">${o[8]?`<span class="${o[3]/o[8]<0.8?'warn':''}">${(o[3]/o[8]*100).toFixed(1)}%</span>`:'–'}</td><td class="n">${f0(o[4])} / ${o[9]!=null?f0(o[9]):'–'}</td><td>${stChip(o[5])}</td>
-   <td class="mut">${o[6]!=null?esc(addDays(d0,o[6])):'–'}</td><td class="mut">${o[7]!=null?esc(addDays(d0,o[7])):'–'}</td><td class="n">${o[7]!=null&&o[6]!=null?o[7]-o[6]:'–'}</td></tr>`).join('')}</tbody></table></td></tr>`}
+ return `<tr class="sorow"><td></td><td colspan="${n-1}" style="background:#f8fafc;padding:6px 10px"><table class="mini2"><thead><tr><th>Sale order</th><th>Store</th><th>Facility</th><th class="n" title="Rows of the file for this store x facility (the pair this sale order is created for) found in the order">Match</th><th class="n" title="Units in the sale order / units in the allocation output for this store x facility">In SO / in output</th><th>Status</th><th>Ordered</th><th>Inwarded</th><th class="n" title="Days from order to inward at the store">Days</th><th></th></tr></thead><tbody>${
+  so.map(o=>`<tr><td><a href="#" onclick="openSO('${x.id}','${esc(o[0])}');return false" title="Analyse this sale order only"><b>${esc(o[0])}</b></a> ${soRuleChips(o[0])}</td><td>${esc(bcName(o[1]))}</td><td>${esc(o[2])}</td><td class="n" title="${o[3]} of ${o[8]??'–'} file rows">${o[8]?`<span class="${o[3]/o[8]<0.8?'warn':''}">${(o[3]/o[8]*100).toFixed(1)}%</span>`:'–'}</td><td class="n">${f0(o[4])} / ${o[9]!=null?f0(o[9]):'–'}</td><td>${stChip(o[5])}</td>
+   <td class="mut">${o[6]!=null?esc(addDays(d0,o[6])):'–'}</td><td class="mut">${o[7]!=null?esc(addDays(d0,o[7])):'–'}</td><td class="n">${o[7]!=null&&o[6]!=null?o[7]-o[6]:'–'}</td><td style="white-space:nowrap"><button class="b sm p" onclick="openSO('${x.id}','${esc(o[0])}')">Analyse</button> <button class="b sm" onclick="openSO('${x.id}','${esc(o[0])}',true)">+ feedback</button></td></tr>`).join('')}</tbody></table></td></tr>`}
 function listSold(id){const b=b2bOf(id),p=perfOf(id);if(!b||!b.s.verified||!p)return null;const T=b2bLines(id);let u=0,any=false;
  for(const [bc,sku,off,n] of p){const t=T.get(bc+'|'+sku);if(t&&t.inw!=null&&off>=t.inw){u+=n;any=true}}return any||[...T.values()].some(t=>t.inw!=null)?u:null}
 function renderSaved(){const el=document.getElementById('savedList');if(!el)return;
@@ -1493,7 +1493,54 @@ function trackCard(a,id,P){if(!trackOn())return '';const b=b2bOf(id),asOf=D.b2bm
   ${t.verified?'':`<div class="hint" style="margin-top:6px">Fewer than ${vp}% of the rows were found in B2B, so this allocation is not treated as the source of the store orders and its performance is not shown.</div>`}
   ${miss.length&&t.found?`<details style="margin-top:6px"><summary class="mut" style="cursor:pointer">Rows not ordered (${miss.length})</summary>${tbl(miss,false)}</details>`:''}
   ${exc.length?`<details style="margin-top:6px"><summary class="mut" style="cursor:pointer">Quantity / facility exceptions (${exc.length})</summary>${tbl(exc,true)}</details>`:''}</div>`}
-async function openSaved(id){SEL=id;renderSaved();const el=document.getElementById('savedDetail');el.innerHTML='<div class="card mut">Loading…</div>';
+// ---- one sale order (B2B makes one SO per store x facility): Analyse filtered to the SO's rows and lines
+function sumB(rows,verify){const n=rows.length,u=sum(rows.map(r=>r[2])),f=rows.filter(r=>r[6]>0),st={0:0,1:0,2:0,3:0};rows.forEach(r=>st[r[6]]+=r[2]);
+ const med=v=>{v=v.filter(x=>x!=null).sort((a,b)=>a-b);return v.length?(v.length%2?v[v.length>>1]:(v[v.length/2-1]+v[v.length/2])/2):null},pct=n?f.length/n*100:0;
+ return {rows:n,found:f.length,units:u,foundUnits:sum(f.map(r=>r[2])),pct:Math.round(pct*10)/10,verified:pct>=verify,
+  qtyExc:f.filter(r=>r[4]!==r[2]).length,facExc:f.filter(r=>r[5].split('/').sort().join('/')!==r[3].split('/').sort().join('/')).length,stage:st,
+  label:st[3]>=u/2?'inwarded':st[3]+st[2]>=u/2?'transit':u-st[0]>=u/2?'placed':'none',full:f.length===n&&f.every(r=>r[4]===r[2]),
+  orderDays:med(f.map(r=>r[7])),inwDays:med(f.map(r=>r[8])),transitDays:med(f.filter(r=>r[8]!=null&&r[7]!=null).map(r=>r[8]-r[7]))}}
+async function openSO(id,so,fb){let a;try{a=await getAlloc(id)}catch(e){alert('Could not open: '+e.message);return}
+ const b=b2bOf(id),o=b&&(b.o||[]).find(x=>x[0]===so);if(!o)return openSaved(id);
+ const facs=new Set(o[2].split('/')),bc=o[1];
+ const rows=b.r.filter(r=>r[0]===bc&&(r[9].split('/').includes(so)||(!r[6]&&r[3].split('/').some(f=>facs.has(f)))));
+ const groups=new Set(rows.map(r=>codeGroup(r[1]))),key=id+'~'+so;
+ D.b2bm.a[key]={s:sumB(rows,D.b2bm.verify||80),r:rows,o:[o]};if(D.perf&&D.perf.a)D.perf.a[key]=perfOf(id);
+ CACHE.set(key,{...a,lines:a.lines.filter(l=>+l.bc===bc&&groups.has(String(l.sku).toUpperCase())),
+  soHead:`<div class="fbox" style="margin-top:8px"><div class="bar2" style="gap:8px;flex-wrap:wrap"><b>Sale order ${esc(so)}</b> <span>${esc(bcName(bc))} · ${esc(o[2])}</span>
+   <a href="#" onclick="openSaved('${id}');return false">← whole allocation</a><span style="flex:1"></span>${soRuleChips(so)}<button class="b sm p" onclick="soFeedback('${id}','${esc(so)}')">+ feedback</button></div><div id="soFb"></div></div>`});
+ await openSaved(key);if(fb)soFeedback(id,so)}
+const soRuleChips=so=>(RULES.map(r=>({...(r.meta||r),id:r.id,exp:r.exp||(r.meta||{}).exp})).filter(r=>r.so===so)).map(r=>`<span class="chip rule" title="${esc((r.text||'')+(r.by?' — '+r.by:''))}">${esc(ruleText(r))}${r.exp&&r.exp<Date.now()/1000?' (expired)':''}</span>`).join('');
+// expiry picker shared by remarks and feedback: date (closes on pick) or 1 week / 1 month / 90 days / until removed
+function expWidget(box){box.innerHTML=`<span class="exp" title="How long the rule applies">Until <input type="date"> <span class="mut">or</span> ${[['7','1 week'],['30','1 month'],['90','90 days'],['0','Until removed']].map(([d,t])=>`<button type="button" class="b sm" data-d="${d}">${t}</button>`).join('')} <b></b></span>`;
+ const dIn=box.querySelector('input'),xb=box.querySelector('b'),today=new Date(Date.now()+19800e3).toISOString().slice(0,10),st={d:90};dIn.min=today;
+ const set=(d,lab)=>{st.d=d;box.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===lab));xb.textContent=d>0?'→ '+new Date(Date.now()+19800e3+d*864e5).toISOString().slice(0,10)+` (${d} day${d===1?'':'s'})`:'→ until removed';if(lab||d<=0)dIn.value=''};
+ box.querySelectorAll('button').forEach(b=>b.onclick=()=>set(+b.dataset.d,b));
+ dIn.onchange=()=>{if(!dIn.value)return;set(Math.max(1,Math.round((Date.parse(dIn.value)-Date.parse(today))/864e5)),null);dIn.blur()};
+ set(90,box.querySelector('button[data-d="90"]'));return st}
+// feedback on a sale order -> a store rule (like a line remark); the value list holds only what this SO carries
+const FB_ATTR=[['design','Design'],['meta','Metafield'],['colour','Colour'],['sleeve','Sleeve'],['fit','Fit'],['collar','Collar'],['material','Material'],['band','Price band']];
+function soFeedback(id,so){const key=id+'~'+so,a=CACHE.get(key),box=document.getElementById('soFb');if(!a||!box)return openSO(id,so,true);
+ const L=a.lines,vals=t=>[...new Set(L.map(l=>t==='similar'?l.sku:l[t]).filter(Boolean))].sort(),bc=+L[0]?.bc||b2bOf(key).o[0][1];
+ const types=[['note','Note only'],['less','Send less of …'],...FB_ATTR.map(([t,n])=>[t,"Don't send this "+n.toLowerCase()]),['similar',"Don't send SKUs similar to …"]];
+ box.innerHTML=`<div class="bar2" style="gap:8px;flex-wrap:wrap;margin-top:8px"><input id="fbText" placeholder="Feedback on this order, e.g. too many prints for this store" style="min-width:300px" maxlength="250">
+  <select id="fbType">${types.map(([v,t])=>`<option value="${v}">${esc(t)}</option>`).join('')}</select><select id="fbAttr" style="display:none">${FB_ATTR.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select><select id="fbVal" style="display:none"></select>
+  <span id="fbExp"></span><button class="b p" id="fbSave">Save feedback</button><button class="b" id="fbCancel">Cancel</button><span class="mut" id="fbMsg"></span></div>
+  <div class="hint" style="margin-top:4px">Applies to <b>${esc(bcName(bc))}</b> in every future allocation, like a line remark: "Don't send" skips matching lines (the stock goes to the next best store), "Send less" halves replen and sends fresh later, "Note only" is kept for the record. It stays listed in Store rules after this allocation is auto-deleted.</div>`;
+ const ty=box.querySelector('#fbType'),at=box.querySelector('#fbAttr'),va=box.querySelector('#fbVal'),tx=box.querySelector('#fbText'),exp=expWidget(box.querySelector('#fbExp'));let touched=false;
+ const fill=()=>{const t=ty.value,attr=t==='less'?at.value:t;at.style.display=t==='less'?'':'none';const vs=t==='note'?[]:vals(attr);va.style.display=t==='note'?'none':'';
+  va.innerHTML=vs.map(v=>`<option>${esc(v)}</option>`).join('')||'<option value="">(none in this order)</option>'};
+ ty.onchange=()=>{touched=true;fill()};at.onchange=fill;fill();
+ tx.oninput=()=>{if(touched)return;const g=suggestType(tx.value),t=g==='sku'?'design':g;if([...ty.options].some(o=>o.value===t)){ty.value=t;fill()}};
+ box.querySelector('#fbCancel').onclick=()=>box.innerHTML='';
+ box.querySelector('#fbSave').onclick=async()=>{const t=ty.value,attr=t==='less'?at.value:t,v=t==='note'?'':va.value,msg=box.querySelector('#fbMsg');
+  if(t==='note'&&!tx.value.trim()){msg.textContent='Write the feedback.';return}if(t!=='note'&&!v){msg.textContent='Pick a value.';return}
+  const cats=[...new Set(L.filter(l=>(t==='similar'?l.sku:l[attr])===v).map(l=>l.cat))];
+  const body={bc,type:t,value:t==='similar'?'':v,sku:t==='similar'?v:'',attr:t==='less'?attr:'',cat:t!=='similar'&&cats.length===1?cats[0]:'',text:tx.value.trim(),
+   alloc:id,allocName:a.meta.name||'',so,store:bcName(bc),days:exp.d};
+  msg.textContent='Saving…';try{const r=await api('rules',{method:'POST',body:JSON.stringify(body)});RULES.push({id:r.id,meta:r.meta,exp:r.exp});indexRules();renderRules();openSO(id,so)}
+  catch(e){msg.textContent='Not saved: '+e.message}};tx.focus()}
+async function openSaved(id){SEL=id.split('~')[0];renderSaved();const el=document.getElementById('savedDetail');el.innerHTML='<div class="card mut">Loading…</div>';
  let a;try{a=await getAlloc(id)}catch(e){el.innerHTML=`<div class="card warn">Could not open: ${esc(e.message)}</div>`;return}
  const P=perfCalc(a,id),L=P.lines,sent=sum(L.map(l=>l.units)),sold=sum(L.map(l=>l.sold)),proj=sum(L.map(l=>l.proj)),rev=sum(L.map(l=>l.rev));
  const fr=L.filter(l=>l.type==='FRESH'),frSold=sum(fr.map(l=>Math.min(l.sold,l.units))),zero=L.filter(l=>!l.sold).length;
@@ -1501,7 +1548,7 @@ async function openSaved(id){SEL=id;renderSaved();const el=document.getElementBy
  const noPerf=!perfOf(id),tooNew=!P.asOf||a.meta.date>P.asOf;
  el.innerHTML=`<div class="card"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">${esc(a.meta.name)}</h2>
   <span class="mut">${esc(a.meta.date)} · ${esc(a.meta.by||'')} · sales to ${esc(P.asOf||'–')} (${P.days} day${P.days===1?'':'s'})</span>
-  <span><button class="b" onclick="redownload('${id}')">Download</button> <button class="b" onclick="SEL=null;renderSaved();document.getElementById('savedDetail').innerHTML=''">Close</button></span></div>
+  <span><button class="b" onclick="redownload('${id.split('~')[0]}')">Download</button> <button class="b" onclick="SEL=null;renderSaved();document.getElementById('savedDetail').innerHTML=''">Close</button></span></div>${a.soHead||''}
   ${trackCard(a,id,P)}<div id="perfBox"${P.tracked&&!(perfOk(id)&&P.lines.some(l=>l.measured))?' style="display:none"':''}>
   ${tooNew?'<div class="hint" style="margin-top:6px">Saved today: sales are counted from the next refresh (every 2 hours, data up to yesterday).</div>':noPerf?'<div class="hint" style="margin-top:6px">No offline sales of these SKUs at these stores since the allocation date (as of the last refresh).</div>':''}
   <div class="kpi" style="margin-top:10px"><div><b>${f0(sent)}</b><span>units sent</span></div><div><b>${f0(sold)}</b><span>${P.tracked?'sold since inward':'sold since '+esc(a.meta.date)}</span></div>
@@ -1525,9 +1572,9 @@ function linesTable(L,id){return `<table class="mini2"><thead><tr><th>Store</th>
  L.map((l,i)=>`<tr data-i="${i}"><td>${esc(l.store)}</td><td><b>${kOf(l.sku)>=0?`<a href="#" class="skuhov" data-k="${kOf(l.sku)}" onclick="showSku('${esc(l.sku)}');return false">${esc(l.sku)}</a>`:esc(l.sku)}</b></td><td>${esc(l.cat||'')}</td><td>${l.type}</td>${trackOn()?`<td>${STG[l.st||0]}</td><td class="mut">${l.inw!=null?esc(addDays(CACHE.get(id).meta.date,l.inw)):'–'}</td>`:''}<td>${esc(l.design)}${l.meta&&l.meta!==l.design?' <span class="mut">'+esc(l.meta)+'</span>':''}</td><td>${esc(l.colour)}</td><td>${esc(l.sleeve)}</td>
  <td class="n">${l.units}</td><td class="n">${f0(l.sold)}</td><td class="n">${f1(l.proj)}</td><td class="n">${acc(l.sold,l.proj)}</td><td class="mut">${EVN[l.ev]||''}</td>
  <td class="rm">${ruleChips(l)} <a href="#" onclick="remarkForm('${id}',${i});return false">+ remark</a></td></tr>`).join('')}</tbody></table>`}
-const ruleMatches=(r,l)=>+r.bc===+l.bc&&(r.type==='sku'?r.sku===l.sku:r.type==='similar'?simSet(r.sku).has(l.sku):r.type==='less'?(r.value?l.design===r.value:r.sku===l.sku):r.type==='note'?r.sku===l.sku:(!r.cat||r.cat===l.cat)&&l[r.type]===r.value);
+const ruleMatches=(r,l)=>+r.bc===+l.bc&&(r.type==='sku'?r.sku===l.sku:r.type==='similar'?simSet(r.sku).has(l.sku):r.type==='less'?(r.value?l[r.attr||'design']===r.value:r.sku===l.sku):r.type==='note'?r.sku===l.sku:(!r.cat||r.cat===l.cat)&&l[r.type]===r.value);
 function ruleChips(l){return (RULE_BC.get(+l.bc)||[]).filter(r=>ruleMatches(r,l)).map(r=>`<span class="chip rule" title="${esc((r.text||'')+(r.by?' — '+r.by:''))}">${esc(ruleText(r))}${r.id?` <a href="#" onclick="delRule('${r.id}');return false" title="Remove rule">×</a>`:''}</span>`).join('')}
-const ruleText=r=>r.type==='sku'?"Don't send "+r.sku:r.type==='similar'?"Don't send similar to "+r.sku:r.type==='less'?'Send less'+(r.value?': '+r.value:' '+r.sku):r.type==='note'?'Note: '+(r.text||'').slice(0,40):RULE_LABEL[r.type].replace('this ','')+': '+r.value;
+const ruleText=r=>r.type==='sku'?"Don't send "+r.sku:r.type==='similar'?"Don't send similar to "+r.sku:r.type==='less'?'Send less'+(r.value?': '+(r.attr&&r.attr!=='design'?r.attr+' ':'')+r.value:' '+r.sku):r.type==='note'?'Note: '+(r.text||'').slice(0,40):RULE_LABEL[r.type].replace('this ','')+': '+r.value;
 // free text -> suggested rule type (the merchandiser confirms)
 function suggestType(t){t=(t||'').toLowerCase();
  if(/\b(less|reduce|lower|too many|too much|fewer|half (the )?qty|half quantity)\b/.test(t))return 'less';
@@ -1559,19 +1606,23 @@ function remarkForm(id,i){const a=CACHE.get(id),l=a&&perfCalc(a,id).lines[i];if(
  tr.querySelector('#rmCancel').onclick=()=>tr.remove();
  tr.querySelector('#rmSave').onclick=async()=>{const t=ty.value,v=t==='sku'||t==='similar'||t==='note'?'':t==='less'?'':l[t],msg=tr.querySelector('#rmMsg');
   if(t==='note'&&!tx.value.trim()){msg.textContent='Write the note.';return}
-  const body={bc:l.bc,type:t,value:v,sku:l.sku,cat:t==='sku'||t==='similar'?'':l.cat,text:tx.value.trim(),by:LS.get('tw_by',''),alloc:id,store:l.store,days:EXPD};
+  const body={bc:l.bc,type:t,value:v,sku:l.sku,cat:t==='sku'||t==='similar'?'':l.cat,text:tx.value.trim(),by:LS.get('tw_by',''),alloc:id.split('~')[0],allocName:((CACHE.get(id.split('~')[0])||{}).meta||{}).name||'',so:id.includes('~')?id.split('~')[1]:'',store:l.store,days:EXPD};
   msg.textContent='Saving…';try{const r=await api('rules',{method:'POST',body:JSON.stringify(body)});RULES.push({id:r.id,meta:r.meta,exp:r.exp});indexRules();
    tr.remove();document.querySelector(`#savedLines tr[data-i="${i}"] td.rm`).innerHTML=ruleChips(l)+` <a href="#" onclick="remarkForm('${id}',${i});return false">+ remark</a>`;renderRules()}
   catch(e){msg.textContent='Not saved: '+e.message}};tx.focus()}
 async function delRule(id){if(!confirm('Remove this store rule? Future allocations will no longer follow it.'))return;
  try{await api('rules/'+id,{method:'DELETE'});RULES=RULES.filter(r=>r.id!==id);indexRules();renderRules();if(SEL&&CACHE.has(SEL))openSaved(SEL)}catch(e){alert('Not removed: '+e.message)}}
 let RQ='';
+// every remark / feedback stays listed (also after its allocation is auto-deleted at 35 days and after it expires);
+// expired ones are marked and no longer used by the engine
 function renderRules(){const el=document.getElementById('rulesBox');if(!el)return;const q=RQ.trim().toLowerCase(),now=Date.now()/1000;
- const rs=RULES.map(r=>({id:r.id,exp:r.exp,...(r.meta||r)})).filter(r=>!(r.exp&&r.exp<now)).filter(r=>!q||[r.store,r.bc,r.sku,r.value,r.text,r.by,RULE_LABEL[r.type]].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.created||0)-(a.created||0));
- document.getElementById('rulesCount').textContent=`${rs.length} rule${rs.length===1?'':'s'}${RULES_LIVE?'':' (from the last refresh — live list unavailable)'}`;
- el.innerHTML=!rs.length?'<div class="mut" style="padding:8px 0">No store rules yet. Add a remark on a line of a saved allocation.</div>':`<table class="mini2"><thead><tr><th>Store</th><th class="n">BC</th><th>SKU</th><th>Rule</th><th>Category</th><th>Remark</th><th>By</th><th>Added</th><th>Expires</th><th></th></tr></thead><tbody>${
- rs.map(r=>`<tr><td>${esc(r.store||'')}</td><td class="n">${r.bc}</td><td>${r.sku&&kOf(r.sku)>=0?`<a href="#" class="skuhov" data-k="${kOf(r.sku)}" onclick="showSku('${esc(r.sku)}');return false">${esc(r.sku)}</a>`:esc(r.sku||'')}</td><td><b>${esc(ruleText(r))}</b></td><td>${esc(r.cat||'all')}</td><td style="white-space:normal;max-width:340px">${esc(r.text||'')}</td><td>${esc(r.by||'')}</td>
- <td class="mut">${r.created?new Date(r.created).toISOString().slice(0,10):''}</td><td class="mut">${r.exp?new Date(r.exp*1000).toISOString().slice(0,10):'never'}</td><td>${r.id?`<button class="b sm" onclick="delRule('${r.id}')">Remove</button>`:''}</td></tr>`).join('')}</tbody></table>`;
+ const rs=RULES.map(r=>({...(r.meta||r),id:r.id,exp:r.exp||(r.meta||{}).exp||null})).map(r=>({...r,expired:!!(r.exp&&r.exp<now)}))
+  .filter(r=>!q||[r.store,r.bc,r.sku,r.value,r.text,r.by,r.so,r.allocName,RULE_LABEL[r.type]].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.expired-b.expired)||(b.created||0)-(a.created||0));
+ const nx=rs.filter(r=>r.expired).length;
+ document.getElementById('rulesCount').textContent=`${rs.length-nx} active${nx?' · '+nx+' expired (kept for the record)':''}${RULES_LIVE?'':' (from the last refresh — live list unavailable)'}`;
+ el.innerHTML=!rs.length?'<div class="mut" style="padding:8px 0">No store rules yet. Add a remark on a line of a saved allocation.</div>':`<table class="mini2"><thead><tr><th>Store</th><th class="n">BC</th><th>SKU</th><th>Rule</th><th>Category</th><th>Remark</th><th title="Sale order the feedback was given on">SO</th><th title="Saved allocation the remark came from (kept after the allocation is auto-deleted)">Allocation</th><th>By</th><th>Added</th><th>Expires</th><th></th></tr></thead><tbody>${
+ rs.map(r=>`<tr${r.expired?' class="mut" style="opacity:.6"':''}><td>${esc(r.store||'')}</td><td class="n">${r.bc}</td><td>${r.sku&&kOf(r.sku)>=0?`<a href="#" class="skuhov" data-k="${kOf(r.sku)}" onclick="showSku('${esc(r.sku)}');return false">${esc(r.sku)}</a>`:esc(r.sku||'')}</td><td><b>${esc(ruleText(r))}</b></td><td>${esc(r.cat||'all')}</td><td style="white-space:normal;max-width:340px">${esc(r.text||'')}</td><td>${esc(r.so||'')}</td><td class="mut" title="${r.alloc&&!SAVED.some(x=>x.id===r.alloc)?'Allocation auto-deleted; the rule stays':''}">${esc(r.allocName||'')}</td><td>${esc(r.by||'')}</td>
+ <td class="mut">${r.created?new Date(r.created).toISOString().slice(0,10):''}</td><td class="mut">${r.expired?'<span class="chip st0">expired</span> ':''}${r.exp?new Date(r.exp*1000).toISOString().slice(0,10):'never'}</td><td>${r.id?`<button class="b sm" onclick="delRule('${r.id}')">Remove</button>`:''}</td></tr>`).join('')}</tbody></table>`;
  sortable(el);wireAllocFilters(el)}
 // Store Health header: how many store rules this store has (hover = list)
 function storeRuleChip(si){const rs=(RULE_BC.get(+S[si][0])||[]).filter(r=>r.type!=='note');if(!rs.length)return '';
