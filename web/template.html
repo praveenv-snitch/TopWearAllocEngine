@@ -57,7 +57,7 @@ button.sm{padding:3px 8px;font-size:12px}tr.sel td{background:#eef2ff}.chip.rule
 .topcard{position:relative}.badges{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none}
 .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;pointer-events:auto}
 .b-nrc{background:#fee2e2;color:#991b1b}.b-pp{background:#e0e7ff;color:#3730a3}
-.tlstack{display:flex;flex-direction:column;gap:3px;align-items:flex-start}.kpi div.click{cursor:pointer}.kpi div.click:hover{border-color:var(--acc)}.b-obv{background:#fef3c7;color:#92400e}.b-oth{background:#f1f5f9;color:#475569}
+.tlstack{display:flex;flex-direction:column;gap:3px;align-items:flex-start}.kpi div.click{cursor:pointer}.kpi div.click:hover{border-color:var(--acc)}.kpi div.click.on{border-color:var(--acc);background:#eef2ff}.b-obv{background:#fef3c7;color:#92400e}.b-oth{background:#f1f5f9;color:#475569}
 .bar2{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .recent{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}.recent a{cursor:pointer}
 .simgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:10px}
@@ -185,10 +185,17 @@ const PROJ=b64(D.proj), EVID=b64(D.evid);
 const u16=s=>{const u=b64(s);return new Uint16Array(u.buffer,0,u.length>>1)};
 const NB={def:u16(D.nb),vis:u16(D.nbVis),meta:u16(D.nbMeta)};
 const idx={};K.forEach((k,i)=>idx[k[0]]=i);
-// store stock rows: [si,k,stock,l30,ros*1000,age,cut,transit,lastSaleDays(-1 never),sizes[10] or 0]
+// store stock rows: [si,k,stock,l30,ros*1000,age,cut,transit,lastSaleDays(-1 never),sizes[10] or 0,opening inv 30d ago]
+// STR everywhere = sales in the period ÷ inventory at the start of the period (L30 ÷ opening inventory 30 days ago;
+// stock + L30 stands in when the opening is not recorded)
+const strOf=(sold,open,stockNow)=>{const den=open>0?open:stockNow+sold;return den>0?sold/den:0};
+const SKU_STR=D.skuStr?u16(D.skuStr):null;
+// stores each SKU was sent to via B2B in the last 60 days: SENT.get(k) = [{si,sent,inw,inv,jit,l7,l30,open,ros}]
+const SENT=new Map();{const a=D.sentRows?u16(D.sentRows):[];for(let o=0;o+9<a.length;o+=10){const k=a[o];if(!SENT.has(k))SENT.set(k,[]);
+ SENT.get(k).push({si:a[o+1],sent:a[o+2],inw:a[o+3]?a[o+3]-1:-1,inv:a[o+4],jit:a[o+5],l7:a[o+6],l30:a[o+7],open:a[o+8],ros:a[o+9]/1000})}}
 const STOCK={},storeStock=Array.from({length:NS},()=>[]);
 {const a=u16(D.stock),w=D.stockW;for(let o=0;o<a.length;o+=w){const sz=Array.from(a.subarray(o+9,o+19));
- const r=[a[o],a[o+1],a[o+2],a[o+3],a[o+4],a[o+5],a[o+6],a[o+7],a[o+8]-1,sz.some(x=>x)?sz:0];STOCK[r[0]*K.length+r[1]]=r;storeStock[r[0]].push(r)}}
+ const r=[a[o],a[o+1],a[o+2],a[o+3],a[o+4],a[o+5],a[o+6],a[o+7],a[o+8]-1,sz.some(x=>x)?sz:0,w>19?a[o+19]:0];STOCK[r[0]*K.length+r[1]]=r;storeStock[r[0]].push(r)}}
 // replen inputs (Store_Replen SRU_RPL_1 / 2, exclusion + discount lists): RPL[si*K+k] = {ros, ratio[10], core};
 // RPL_NO[si*K+k] = reason the pair is held back from replen (1 low sell-through, 2 exclusion list, 3 discount SKU, 4 no own ROS)
 const RPL=new Map(),RPL_NO=new Map();
@@ -633,7 +640,8 @@ function doSearch(q,fromBack){q=(q||'').trim().toUpperCase();if(!q)return;
 document.getElementById('skuGo').onclick=()=>doSearch(skuIn.value);
 skuIn.addEventListener('keydown',e=>{if(e.key==='Enter')doSearch(skuIn.value)});
 // style page: same layout as a SKU page, header aggregated over the colours, SKU Family grid instead of Similar SKUs
-function showFamily(f,fromBack){const ks=FAM.get(f)||[];if(!ks.length)return;
+let FAM_FROM=null;   // SKU the colours view was opened from (clicking the colours card again goes back to it)
+function showFamily(f,fromBack){const ks=FAM.get(f)||[];if(!ks.length)return;if(CUR!==null&&!FAMV)FAM_FROM=K[CUR][0];
  const rep=ks.slice().sort((p,q)=>(poolTot(q)-poolTot(p))||(K[q][37]-K[p][37]))[0];showSku(K[rep][0],fromBack,null,f)}
 const poolTot=k=>sum(K[k][20])+sum(K[k][21])+(K[k][43]+K[k][44])*(K[k][42]||0);
 function famAgg(f,k){const ks=FAM.get(f),a=K[k].slice(),s=i=>sum(ks.map(x=>K[x][i]));
@@ -703,7 +711,7 @@ function showSku(code,fromBack,ppCode,famKey){
   <div class="kpi">
    <div><b>₹${f0(a[13])}</b><span>MRP (selling ₹${f0(a[14])})</span></div>
    <div><b>${a[15]<0?'–':'₹'+f0(a[15])}</b><span>GP (MRP − COGS)</span></div>
-   <div class="${famKey?'':'click'}" title="${famKey?'Colours of this style':'Click to see all colours of style '+esc(fk)}" ${famKey?'':`onclick="showFamily('${fk}')"`}><b>${fam.length}</b><span>colours${fam.length>1?' · '+esc(fam.slice(0,4).map(x=>W[K[x][10]]).join(', '))+(fam.length>4?'…':''):''}</span></div>
+   <div class="click${famKey?' on':''}" title="${famKey?'Click again to close the colours':'Click to see all colours of style '+esc(fk)}" onclick="${famKey?`showSku('${esc(FAM_FROM&&FAM.get(famKey).includes(idx[FAM_FROM])?FAM_FROM:a[0])}')`:`showFamily('${fk}')`}"><b>${fam.length}</b><span>colours${fam.length>1?' · '+esc(fam.slice(0,4).map(x=>W[K[x][10]]).join(', '))+(fam.length>4?'…':''):''}</span></div>
    <div title="Loose units in the WH (prepacks counted separately)${famKey?', all colours':''}"><b>${f0(a[18])} / ${f0(a[19])}</b><span>WH loose units N / S</span></div>
    <div title="${ratio?'Units per pack: '+esc(szTxt(ratio)):'Not in PREPACKS_ALLOCATION_HELPER_V1'}"><b>${(famKey?fam.some(hasPP):hasPP(k))?'<span class="badge b-pp">PREPACK</span>'+(pp?' <span style="font-size:12px">depth '+pp+'</span>':''):'No'}</b><span>${ratio?'Prepack: '+szTxt(ratio):'Prepack'}</span></div>
    <div title="Sendable packs = min(helper sets, live PP codes) per zone"><b>${pp?f0(a[43])+' / '+f0(a[44]):'–'}</b><span>${pp?'Prepacks N / S = '+f0((a[43]+a[44])*pp)+' units':'Prepack units'}</span></div>
@@ -712,9 +720,9 @@ function showSku(code,fromBack,ppCode,famKey){
    <div><b>${a[24]}</b><span>stores sold in (lifetime)</span></div>
    <div title="Customer returns made at stores ÷ offline units sold, lifetime. Online / WH / marketplace returns are excluded."><b>${pc(a[25])}</b><span>store return rate · lifetime</span></div>
    <div><b>${f2(a[26])}</b><span>online ROS / day</span></div>
-   <div><b>${a[30]?'Yes':'No'}</b><span>offline allocated</span></div><div><b>${a[33]}</b><span>stores sent via B2B (60d)</span></div>
+   <div><b>${a[30]?'Yes':'No'}</b><span>offline allocated</span></div><div id="sentCard" class="${a[33]?'click':''}${SENT_OPEN&&a[33]?' on':''}" title="${a[33]?(SENT_OPEN?'Click to close':'Click to see the stores'):'Not sent to any store in the last 60 days'}" ${a[33]?`onclick="SENT_OPEN=!SENT_OPEN;sentPanel(${k})"`:''}><b>${a[33]}</b><span>stores sent via B2B (60d)${a[33]?' '+(SENT_OPEN?'▴':'▾'):''}</span></div>
   </div>
-  <div class="sz" style="margin-top:6px">WH N loose: ${szTxt(a[20])||'–'}<br>WH S loose: ${szTxt(a[21])||'–'}</div>
+  <div class="sz" style="margin-top:6px">WH N loose: ${szTxt(a[20])||'–'}<br>WH S loose: ${szTxt(a[21])||'–'}</div><div id="sentBox"></div>
  </div></div></div>
  ${famKey?famGrid(famKey):`<div class="card"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">Similar SKUs</h2>
   ${radio('match',[['def','Default','Blended score: visual × tier × attribute boost, above the quality floor'],['vis','Visual','Most similar images, ignoring attribute tiers and the floor'],['meta','Meta','Same collar / fit / material first, then most matching attributes, then image']],MATCH)}</div>
@@ -723,6 +731,7 @@ function showSku(code,fromBack,ppCode,famKey){
  <div class="card" id="placeCard"></div>
  ${explainer(a)}`;
  wireAdd();
+ sentPanel(k);
  if(famKey){wireFam(famKey);document.getElementById('insights').innerHTML=insights(k,fam.filter(x=>x!==k).map(x=>({k:x,obv:1,tier:0})))}
  else{wireRadio(out,'match',v=>{MATCH=v;renderSimilar(k)});renderSimilar(k)}
  renderPlacement();
@@ -744,8 +753,23 @@ function renderSimilar(k){
   :'<div class="mut">No similar SKUs cleared the quality floor. Try "Visual" or "Meta".</div>';
  document.getElementById('insights').innerHTML=insights(k,items);
 }
+let SENT_OPEN=false;
+// stores the SKU was sent to via B2B in 60 days, under its card (toggle). STR = L30 ÷ opening inventory 30 days ago
+function sentPanel(k){const el=document.getElementById('sentBox');if(!el)return;const card=document.getElementById('sentCard');
+ if(card&&card.classList.contains('click')){card.classList.toggle('on',SENT_OPEN);const sp=card.querySelector('span');if(sp)sp.textContent='stores sent via B2B (60d) '+(SENT_OPEN?'▴':'▾');card.title=SENT_OPEN?'Click to close':'Click to see the stores'}
+ const rows=(SENT.get(k)||[]).slice().sort((p,q)=>q.l30-p.l30||q.sent-p.sent);
+ if(!SENT_OPEN||!rows.length){el.innerHTML='';return}
+ el.innerHTML=`<div class="scroll" style="max-height:320px;margin-top:8px"><table class="mini2"><thead><tr><th>Store</th>
+  <th class="n" title="Units on hand at the store now">Inv</th><th class="n" title="Units in transit to the store (JIT)">JIT</th>
+  <th class="n" title="Units of this SKU sold at the store, last 7 days">L7</th><th class="n" title="Units of this SKU sold at the store, last 30 days">L30</th>
+  <th class="n" title="Sell-through, 30 days = units sold in the last 30 days ÷ inventory at the start of those 30 days">STR</th>
+  <th class="n" title="Rate of sale of this SKU at this store, units per day">ROS</th></tr></thead><tbody>${
+  rows.map(r=>{const st=strOf(r.l30,r.open,r.inv+r.jit);return `<tr><td title="${esc(S[r.si][6]||'')} · sent ${r.sent} unit${r.sent===1?'':'s'} in 60 days${r.inw>=0?' · last inward '+r.inw+' day'+(r.inw===1?'':'s')+' ago':' · not inwarded yet'}">${esc(S[r.si][1])}</td>
+   <td class="n">${f0(r.inv)}</td><td class="n">${f0(r.jit)}</td><td class="n">${f0(r.l7)}</td><td class="n">${f0(r.l30)}</td>
+   <td class="n" title="${f0(r.l30)} sold ÷ ${f0(r.open>0?r.open:r.inv+r.jit+r.l30)} ${r.open>0?'opening inventory':'(stock + L30; opening not recorded)'}">${pc(st)}</td><td class="n">${f2(r.ros)}</td></tr>`}).join('')}</tbody></table></div>`;
+ sortable(el)}
 function storeSummary(k){let n=0,ros=0,l30=0,stk=0;for(let si=0;si<NS;si++){const r=STOCK[si*K.length+k];if(r){n++;ros+=r[4]/1000;l30+=r[3];stk+=r[2]}}
- return {stores:n,ros:n?ros/n:0,str:(l30+stk)?l30/(l30+stk):0}}
+ return {stores:n,ros:n?ros/n:0,str:SKU_STR?SKU_STR[k]/1000:strOf(l30,0,stk)}}   // SKU STR over every store (opening inventory 30d ago)
 function insights(k,items){
  const a=K[k],sold=items.filter(x=>K[x.k][23]>0);if(!items.length)return '';
  const avg=(arr,f)=>arr.length?arr.reduce((s,x)=>s+f(x),0)/arr.length:0;
@@ -882,7 +906,8 @@ const subsetOn=()=>!!(F.band||F.age);
 function catHealth(si,c){       // one category; with a price / age filter the stock metrics are recomputed on that subset of store stock
  const h=D.health[si][c];if(!h||!subsetOn())return h;
  const rows=storeStock[si].filter(r=>K[r[1]][1]===c&&skuOk(r[1])),stock=sum(rows.map(r=>r[2])),l30=sum(rows.map(r=>r[3])),opts=rows.length;
- return {...h,stock,opts,l30,str:(l30+stock)?l30/(l30+stock):0,doi:l30?stock/(l30/30):-1,cut:opts?rows.filter(r=>r[6]).length/opts:0,
+ const open=sum(rows.map(r=>r[10]>0?r[10]:r[2]+r[3]));
+ return {...h,stock,opts,l30,str:open?l30/open:0,doi:l30?stock/(l30/30):-1,cut:opts?rows.filter(r=>r[6]).length/opts:0,
   fresh:stock?sum(rows.filter(r=>r[5]<=D.freshDays).map(r=>r[2]))/stock:0,aged:stock?sum(rows.filter(r=>r[5]>120).map(r=>r[2]))/stock:0,
   noSale:rows.filter(r=>r[3]===0&&r[5]>30).length,share:h.stock?stock/h.stock:0}}
 function combinedHealth(si){     // selected category, or both summed
@@ -1562,7 +1587,7 @@ async function openSaved(id){SEL=id.split('~')[0];renderSaved();const el=documen
   ${trackCard(a,id,P)}<div id="perfBox"${P.tracked&&!(perfOk(id)&&P.lines.some(l=>l.measured))?' style="display:none"':''}>
   ${tooNew?'<div class="hint" style="margin-top:6px">Saved today: sales are counted from the next refresh (every 2 hours, data up to yesterday).</div>':noPerf?'<div class="hint" style="margin-top:6px">No offline sales of these SKUs at these stores since the allocation date (as of the last refresh).</div>':''}
   <div class="kpi" style="margin-top:10px"><div><b>${f0(sent)}</b><span>units sent</span></div><div><b>${f0(sold)}</b><span>${P.tracked?'sold since inward':'sold since '+esc(a.meta.date)}</span></div>
-  <div title="Sold ÷ sent, capped per line"><b>${pc(sum(L.map(l=>Math.min(l.sold,l.units)))/Math.max(sent,1))}</b><span>sell-through</span></div>
+  ${(()=>{const M=P.tracked?L.filter(l=>l.measured):L,op=sum(M.map(l=>l.units+(l.have||0)));return `<div title="STR = units sold ÷ inventory at the start of the period (units sent + what the store already had)${P.tracked?', lines measured from their inward date':''}"><b>${op?pc(sum(M.map(l=>l.sold))/op):'–'}</b><span>STR</span></div>`})()}
   <div title="Fresh lines only: the store had none before, so every sale is from this allocation"><b>${fr.length?pc(frSold/Math.max(sum(fr.map(l=>l.units)),1)):'–'}</b><span>fresh sell-through</span></div>
   ${(()=>{const md=[...new Set(L.filter(l=>l.measured).map(l=>P.days-l.inw))].sort((x,y)=>x-y),dl=!P.tracked?P.days+' days since '+esc(a.meta.date):!md.length?'from inward':md.length===1?md[0]+' day'+(md[0]===1?'':'s')+' since inward':md[0]+'–'+md[md.length-1]+' days since inward';
    return `<div title="What the engine expected these lines to sell over the same days the actual sales are counted: each line's daily rate (ROS) × ${P.tracked?'days from its inward date':'days from the allocation date'} to ${esc(P.asOf||'yesterday')}, capped at the stock sent + stock before"><b>${f1(proj)}</b><span>projected, ${dl}</span></div>`})()}
