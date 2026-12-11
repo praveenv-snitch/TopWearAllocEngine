@@ -122,14 +122,17 @@ async function api(request, env, path) {
     try { b = await readBody(request); } catch (e) { return json({ error: "body must be JSON" }, 400); }
     const bc = parseInt(b && b.bc, 10), type = str(b && b.type, 12);
     if (!(bc > 0) || !RULE_TYPES.includes(type)) return json({ error: "bc and a valid type required" }, 400);
-    const rule = { bc, type, value: str(b.value, 80), sku: str(b.sku, 40), text: str(b.text, 300), by: who || str(b.by, 80),
-      alloc: str(b.alloc, 32), store: str(b.store, 60), cat: str(b.cat, 12), created: Date.now() };
+    // rules are their own keys: they outlive the saved allocation (auto-deleted at 35 days) and are kept after they
+    // expire, for the record. The expiry lives in the metadata (exp, unix seconds; 0 = until removed) and the engine
+    // ignores expired rules; only "Remove" deletes a rule. so / allocName keep the context once the allocation is gone.
     const days = parseInt(b.days, 10), id = newId();
-    const opts = { metadata: rule };
-    if (days > 0) opts.expirationTtl = Math.min(days, 3650) * 86400;
+    const rule = { bc, type, value: str(b.value, 80), sku: str(b.sku, 40), text: str(b.text, 300), by: who || str(b.by, 80),
+      alloc: str(b.alloc, 32), allocName: str(b.allocName, 80), so: str(b.so, 30), attr: str(b.attr, 12),
+      store: str(b.store, 60), cat: str(b.cat, 12), created: Date.now(),
+      exp: days > 0 ? Math.floor(Date.now() / 1000) + Math.min(days, 3650) * 86400 : 0 };
     if (JSON.stringify(rule).length > 1000) return json({ error: "remark too long" }, 400);   // KV metadata limit 1024 bytes
-    await env.TW.put("rule:" + id, "{}", opts);
-    return json({ id, meta: rule, exp: opts.expirationTtl ? Math.floor(Date.now() / 1000) + opts.expirationTtl : null });
+    await env.TW.put("rule:" + id, "{}", { metadata: rule });
+    return json({ id, meta: rule, exp: rule.exp || null });
   }
   mm = path.match(/^\/api\/rules\/([a-z0-9]+)$/);
   if (mm && ID_RE.test(mm[1]) && m === "DELETE") { await env.TW.delete("rule:" + mm[1]); return json({ ok: true }); }
