@@ -30,7 +30,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   await tick(50);
 
   // ---- 1. save from "Where to allocate": name format, frozen lines, identical re-download
-  const kx = ev(`(()=>{for(let k=0;k<K.length;k++)if(sum(K[k][20])+sum(K[k][21])>300)return k;return 0})()`);
+  const kx = ev(`(()=>{for(let k=0;k<K.length;k++)if(sum(K[k][20])+sum(K[k][21])>300&&allocate([k],[...Array(NS).keys()],'auto',cfgNow(),weights(),{pin:{},minSW:0}).length)return k;return 0})()`);   // a SKU that gets lines today
   ev(`PMIN=false;BASKET=[];LS.set('tw_basket',[]);showSku(K[${kx}][0])`);
   $('pSave').click();
   const name = $('svName').value;
@@ -130,15 +130,16 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
       ev(`soFeedback('${pid}','ORD1')`); await tick(10);
       $('fbText').value = 'navy does not move here'; $('fbText').dispatchEvent(new w.Event('input'));
       $('fbType').value = 'colour'; $('fbType').dispatchEvent(new w.Event('change'));
-      ok([...$('fbVal').options].map(o => o.value).includes('Navy'), 'value list from this SO');
+      const fv = $('fbVal').options[0] && $('fbVal').options[0].value, soCols = JSON.parse(ev(`JSON.stringify([...new Set(CACHE.get('${pid}~ORD1').lines.map(l=>l.colour))].filter(Boolean).sort())`));
+      ok(!!fv && JSON.stringify([...$('fbVal').options].map(o => o.value)) === JSON.stringify(soCols), 'value list = colours in this SO only');
       d.querySelector('#fbExp button[data-d="30"]').click();
       $('fbSave').click(); await tick(40);
       const fk = [...store.keys()].filter(k => k.startsWith('rule:')).find(k => store.get(k).meta.so === 'ORD1');
       const fm = fk && store.get(fk).meta;
-      ok(fm && fm.type === 'colour' && fm.value === 'Navy' && +fm.bc === bc0 && fm.allocName === 'QC past' && fm.exp > Date.now() / 1000 + 29 * 86400 && !store.get(fk).exp, 'feedback saved as a store rule (SO, allocation name, 30-day expiry in metadata)');
+      ok(fm && fm.type === 'colour' && fm.value === fv && +fm.bc === bc0 && fm.allocName === 'QC past' && fm.exp > Date.now() / 1000 + 29 * 86400 && !store.get(fk).exp, 'feedback saved as a store rule (SO, allocation name, 30-day expiry in metadata)');
       ok(/ORD1/.test(d.querySelector('#rulesBox').textContent), 'feedback listed in Store rules with its SO');
       const si0 = ev(`S.findIndex(s=>s[0]===${bc0})`);
-      ok(ev(`(()=>{const k=K.findIndex(a=>W[a[10]]==='Navy');const h=ruleHit(${si0},k);return !!(h&&h.block&&h.block.so==='ORD1')})()`), 'engine follows the feedback rule at that store');
+      ok(ev(`(()=>{const k=K.findIndex(a=>W[a[10]]==='${fv}');const h=ruleHit(${si0},k);return !!(h&&h.block&&h.block.so==='ORD1')})()`), 'engine follows the feedback rule at that store');
       ev(`RULES.push({id:'lessx1',meta:{bc:${bc0},type:'less',attr:'colour',value:'Black',store:'x'}});indexRules()`);
       ok(ev(`(()=>{const k=K.findIndex(a=>W[a[10]]==='Black');const h=ruleHit(${si0},k);return !!(h&&h.less)})()`), 'send less by attribute value');
       ev(`RULES=RULES.filter(r=>r.id!=='lessx1');indexRules()`);
