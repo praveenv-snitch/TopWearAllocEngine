@@ -213,6 +213,8 @@ def main():
     b2b = d["b2b"]
     transit = {}
     sent = {}
+    sent_qty = {}                        # (si, k) -> [units sent in 60 days, days since last inward + 1 (0 = not yet)]
+    today = pd.Timestamp(datetime.now(pytz.timezone("Asia/Kolkata")).date())
     for r in b2b.itertuples():
         si = name_to_si.get(str(r.STORE).upper().strip())
         if si is None or r.SKU not in ki:
@@ -220,6 +222,8 @@ def main():
         if r.IN_TRANSIT:
             transit[(si, ki[r.SKU])] = _i(r.IN_TRANSIT)
         sent.setdefault(r.SKU, set()).add(si)
+        li = pd.to_datetime(r.LAST_INWARD, errors="coerce")
+        sent_qty[(si, ki[r.SKU])] = [_i(r.QTY), int((today - li).days) + 1 if pd.notna(li) else 0]
 
     # ---- payload
     mix_keys = {c: sorted(set(prods.loc[prods["CATEGORY"] == c, "MIX_KEY"]) |
@@ -272,6 +276,23 @@ def main():
 
     nb_out, nb_vis, nb_meta = nb_rows(nbrs), nb_rows(alt_nbrs["visual"]), nb_rows(alt_nbrs["meta"])
 
+    # store x SKU facts used by the SKU page: one STR everywhere = sales in the period / inventory at the start of the
+    # period (STR_NUM = L30, STR_DEN = opening inventory 30 days ago; INV + L30 when the opening is not recorded)
+    ssk = store_sku[store_sku["BC"].isin(st_idx) & store_sku["SKU"].isin(ki)]
+    fact = {(st_idx[int(r.BC)], ki[r.SKU]): r for r in ssk.itertuples()}
+    g = ssk.groupby("SKU")[["STR_NUM", "STR_DEN"]].sum()
+    sku_str = np.zeros(len(ki), np.uint16)
+    for sku, r in g.iterrows():
+        if r.STR_DEN > 0:
+            sku_str[ki[sku]] = min(int(round(r.STR_NUM / r.STR_DEN * 1000)), 65535)
+    sku_str_b64 = base64.b64encode(sku_str.tobytes()).decode()
+    # stores each SKU was sent to via B2B in 60 days: [k, si, sent units, inward days + 1, inv, jit, l7, l30, opening, ros x 1000]
+    srows = []
+    for (si, k), (q, inw) in sent_qty.items():
+        f = fact.get((si, k))
+        srows.append([k, si, q, inw] + ([_i(f.INV), _i(f.JIT), _i(f.L7), _i(f.L30), _i(f.STR_DEN), _i(f.ROS * 1000)] if f is not None else [0] * 6))
+    sent_b64 = base64.b64encode(np.clip(np.array(srows, np.int64).reshape(-1, 10), 0, 65535).astype(np.uint16).tobytes()).decode()
+
     stock = []          # current store stock of in-scope SKUs (packed to uint16 below)
     ss = store_sku[(store_sku["INV"] + store_sku["JIT"] > 0) & store_sku["BC"].isin(st_idx) & store_sku["SKU"].isin(ki)]
     for r in ss.itertuples():
@@ -279,14 +300,15 @@ def main():
         sz = _arr(r.SZ)
         stock.append([si, k, _i(r.INV + r.JIT), _i(r.L30), _i(r.ROS * 1000), _i(r.AGE_DAYS), int(r.IS_CUT),
                       transit.get((si, k), 0), _i(r.LAST_SALE_DAYS) if r.LAST_SALE_DAYS == r.LAST_SALE_DAYS else -1,
-                      sz if any(sz) else 0])          # size stock (incl. JIT) for replen sizing
+                      sz if any(sz) else 0, _i(r.STR_DEN)])   # size stock (incl. JIT) for replen sizing; opening inventory (STR)
 
     # [si, k, stock, l30, ros*1000, age, cut, transit, lastSale+1 (0 = never), sz x10] as uint16 (clipped)
-    st_arr = np.zeros((len(stock), 19), np.int64)
+    st_arr = np.zeros((len(stock), 20), np.int64)
     for j, r in enumerate(stock):
         st_arr[j, :9] = r[:8] + [r[8] + 1]
         if r[9]:
-            st_arr[j, 9:] = r[9]
+            st_arr[j, 9:19] = r[9]
+        st_arr[j, 19] = r[10]
     stock_b64 = base64.b64encode(np.clip(st_arr, 0, 65535).astype(np.uint16).tobytes()).decode()
 
     # ---- fresh pool (AV_MASTER_HTMBASE, store_avail.py) + prepack serial codes on hand
@@ -388,7 +410,7 @@ def main():
         "newDays": C.NEW_SKU_DAYS, "nudgeDays": C.NUDGE_DAYS, "freshDays": C.FRESH_DAYS,
         "words": list(words), "stores": store_out, "health": health_out, "skus": skus, "nb": nb_out, "nbVis": nb_vis, "nbMeta": nb_meta, "nbW": NB_W,
         "packs": C.PACKS, "pool": {str(k): v for k, v in pool.items()}, "ppCodes": {str(k): v for k, v in used.items()},
-        "fresh": C.FRESH_RUN, "replen": replen_pl, "replenCfg": C.REPLEN, "repeat": repeat_b64, "facStock": fac_stock, "ppFac": pp_fac, "calibPct": C.SIM["calibration_percentile"], "stock": stock_b64, "stockW": 19,
+        "fresh": C.FRESH_RUN, "replen": replen_pl, "replenCfg": C.REPLEN, "repeat": repeat_b64, "facStock": fac_stock, "ppFac": pp_fac, "calibPct": C.SIM["calibration_percentile"], "stock": stock_b64, "stockW": 20, "sentRows": sent_b64, "skuStr": sku_str_b64,
         "nStores": len(st_bc),
         "proj": base64.b64encode(demand.pack_uint8(proj)).decode(),
         "evid": base64.b64encode(ev_packed.tobytes()).decode(), "evidW": int(ev_packed.shape[1]),
