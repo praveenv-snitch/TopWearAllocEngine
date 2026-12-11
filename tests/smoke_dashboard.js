@@ -411,5 +411,16 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
   console.log('  live enable:', JSON.stringify(lo));
   ok(lo.off && lo.reset && lo.off25 && lo.on && lo.ids.join() === 'year,rfLive', 'Live after Live year, active only when 2026 is selected');
   ok(lv.ok3 && lv.both && lv.n1 <= lv.y26m3 + lv.n3 && lv.n3 <= lv.n0 && lv.opt.length === 4, 'Live: last month / 3 / 6 months, combines with Live year'); }
+// --- v17: stores sent via B2B panel (toggle), consistent STR, colours card toggles back
+{ const k = ev(`(()=>{for(const [k,v] of SENT)if(v.length>=2&&(FAM.get(famOf(k))||[]).length>1)return k;return -1})()`);
+  if (k >= 0) { ev(`SENT_OPEN=false;showSku(K[${k}][0])`); const card = $('sentCard'); card.click();
+    const hdr = [...d.querySelectorAll('#sentBox thead th')].map(x => x.textContent).join('|'), n = d.querySelectorAll('#sentBox tbody tr').length;
+    const strOk = ev(`SENT.get(${k}).every(r=>{const den=r.open>0?r.open:r.inv+r.jit+r.l30;return Math.abs(strOf(r.l30,r.open,r.inv+r.jit)-(den?r.l30/den:0))<1e-9})`);
+    card.click(); const closed = !d.querySelector('#sentBox tbody');
+    const cc = [...d.querySelectorAll('.kpi div')].find(x => /colours/.test(x.textContent)); cc.click(); const fam = ev('FAMV');
+    [...d.querySelectorAll('.kpi div')].find(x => /colours/.test(x.textContent)).click(); const back = ev('FAMV') === null;
+    console.log('  B2B stores panel:', JSON.stringify({ hdr, n, a33: ev(`K[${k}][33]`), strOk, closed, fam: !!fam, back }));
+    ok(hdr === 'Store|Inv|JIT|L7|L30|STR|ROS' && n === ev(`K[${k}][33]`) && strOk && closed, 'B2B stores panel opens, STR = L30 / opening inventory, closes on re-click');
+    ok(!!fam && back, 'colours card opens and closes on re-click'); } }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
