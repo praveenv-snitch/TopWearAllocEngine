@@ -422,5 +422,31 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
     console.log('  B2B stores panel:', JSON.stringify({ hdr, n, a33: ev(`K[${k}][33]`), strOk, closed, fam: !!fam, back }));
     ok(hdr === 'Store|Inv|JIT|L7|L30|STR|ROS' && n === ev(`K[${k}][33]`) && strOk && closed, 'B2B stores panel opens, STR = L30 / opening inventory, closes on re-click');
     ok(!!fam && back, 'colours card opens and closes on re-click'); } }
+// --- v18: category mix toggle (sales = weighted apparel sales share, default; ideal = GS_SHEET3)
+{ const cm = JSON.parse(ev(`(()=>{const def=CBENCH;let si=-1,c=0;for(let i=0;i<NS&&si<0;i++)for(let j=0;j<CATS.length;j++){const h=D.health[i][j];if(h&&h.salesCat>0&&h.baseStock>0&&Math.abs(h.salesCat-h.idealCat)>.03){si=i;c=j;break}}
+   const h=D.health[si][c],snap=()=>({base:h.base,cat:h.catBase,fill:h.fillIst,io:h.idealOpts});
+   const sales=snap(),sOk=h.base===Math.round(h.baseStock*h.salesCat)&&Math.abs(h.fillIst-h.netIst/h.catBase)<1e-9&&h.idealOpts===(h.base?Math.round(h.base/h.depth):0);
+   let over=0;for(let i=0;i<NS;i++){const t=D.health[i].reduce((a,x)=>a+(x?x.salesCat:0),0);if(t>1.001)over++}
+   const run=()=>{const ks=Object.keys(POOL).map(Number).slice(0,300),sts=[...Array(NS).keys()],{m}=budgets(sts);return sum(allocate(ks,sts,'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,budget:m}).map(r=>r.units))};
+   const uS=run();refresh2();const box=document.getElementById('cbenchBox'),lbls=[...box.querySelectorAll('label')].map(l=>l.textContent);
+   const inp=box.querySelector('input[value="ideal"]');inp.checked=true;inp.onchange();const ideal=snap(),iOk=h.catBase===H0.get(h).catBase&&h.base===H0.get(h).base,hdr=[...document.querySelectorAll('#healthTbl th')].some(x=>x.textContent.includes("act / ideal"));
+   const uI=run();const b2=document.getElementById('cbenchBox').querySelector('input[value="sales"]');b2.checked=true;b2.onchange();
+   return JSON.stringify({def,si,c,sales,ideal,sOk,iOk,over,lbls,hdr,uS,uI,back:CBENCH==='sales'&&h.base===sales.base})})()`));
+  console.log('  category mix:', JSON.stringify(cm));
+  ok(cm.def === 'sales' && cm.si >= 0 && cm.sOk && cm.iOk && cm.sales.base !== cm.ideal.base && cm.back, 'category base / fill / ideal options follow the category mix toggle (sales default)');
+  ok(cm.over === 0, 'sales mix per store sums to at most 100% (apparel only)');
+  ok(cm.lbls.join() === 'Sales mix,Ideal mix' && cm.hdr, 'toggle shown in Store Health; mix column follows it');
+  ok(cm.uS > 0 && cm.uI > 0, 'allocation runs on both category mixes'); }
+// --- v19: held-back / zero-budget alerts name the exact category and reason
+{ const al = JSON.parse(ev(`(()=>{const res={};for(const cat of ['both','0','1']){R.cat=cat;R.force=false;R.forceRoom=false;R.units='auto';runPreview();
+    const txt=[...document.querySelectorAll('#aAlert > div > b, #aAlert button')].map(x=>x.textContent).join(' | '),per=budgets(scopeStores()).per,zero=per.filter(x=>!sum(x[1].cats));
+    const codes={};zero.forEach(x=>codes[x[1].code||'none']=(codes[x[1].code||'none']||0)+1);
+    res[cat]={codes,noWhy:zero.filter(x=>!x[1].why).length,generic:txt.includes('Shirts / T-shirts delta')||txt.includes('no category delta'),
+     other:cat==='0'?txt.includes('T-shirts'):cat==='1'?txt.split('T-shirts').join('').includes('Shirts'):false,heads:txt,
+     sample:(zero[0]||[0,{}])[1].why||''}}
+   R.cat='both';runPreview();return JSON.stringify(res)})()`));
+  console.log('  alerts:', JSON.stringify(al));
+  ok(['both','0','1'].every(c => al[c].noWhy === 0 && !al[c].codes.none), 'every 0-budget store has an exact reason code');
+  ok(['both','0','1'].every(c => !al[c].generic && !al[c].other), 'alerts name only the chosen categories'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
