@@ -109,8 +109,8 @@ const bchk = JSON.parse(ev(`(()=>{const used={},bad=[];for(const r of LAST){cons
  let full=0;for(const [si,b] of LASTPER){for(const c of [0,1])if((used[si*2+c]||0)>b.cats[c])bad.push('over budget '+S[si][1]+' '+c);
   const sf=storeFill(si);if(sf&&sf.ist>=D.fresh.fill_budget){full++;if((used[si*2]||0)+(used[si*2+1]||0)>0)bad.push('store >=110% got units '+S[si][1])}
   if(b.total&&sum(b.cats)>b.total)bad.push('split > total '+S[si][1])}
- const ex=LASTPER.find(([si,b])=>b.total>0);let eg='';if(ex){const [si,b]=ex,s=S[si];eg=s[1]+': base '+s[12]+' x 1.1 - net '+s[15]+' = '+b.total+' (expect '+Math.max(0,Math.floor(1.1*s[12]-s[15]))+') -> S '+b.cats[0]+' / T '+b.cats[1];
-  if(b.total!==Math.max(0,Math.floor(1.1*s[12]-s[15])))bad.push('budget formula')}
+ const ex=LASTPER.find(([si,b])=>b.total>0);let eg='';if(ex){const [si,b]=ex,s=S[si];eg=s[1]+': base '+s[12]+' x 1.1 - net '+s[15]+' = '+(b.total+(b.other?b.other.kept:0))+' (expect '+Math.max(0,Math.floor(1.1*s[12]-s[15]))+') -> S '+b.cats[0]+' / T '+b.cats[1];
+  if(b.total+(b.other?b.other.kept:0)!==Math.max(0,Math.floor(1.1*s[12]-s[15])))bad.push('budget formula')}
  return JSON.stringify({storesAtOrAbove110:full,example:eg,violations:bad.slice(0,5),nViol:bad.length})})()`));
 console.log('  budget check:', JSON.stringify(bchk)); ok(bchk.nViol === 0, 'budget violations');
 ok(d.querySelectorAll('#allocTbl th[title]').length > 10, 'column tooltips missing');
@@ -154,7 +154,7 @@ const opt = JSON.parse(ev(`(()=>{const {per}=budgets(scopeStores());const bad=pe
  const ex=per.find(([si,b])=>sum(b.cats));return JSON.stringify({bad,example:ex?S[ex[0]][1]+': '+ex[1].cats.join(' / ')+' units for 5 styles, depth '+[0,1].map(c=>(D.health[ex[0]][c]||{}).depth).join('/'):''})})()`));
 console.log('  manual options (2-5 styles):', JSON.stringify(opt)); ok(opt.bad === 0, 'options not converted by depth');
 ev(`R.mkind='fill';R.fill=130;runUI()`);
-const fl = JSON.parse(ev(`(()=>{const {per}=budgets(scopeStores());const bad=per.filter(([si,b])=>S[si][16]&&b.total!==Math.max(0,Math.floor(1.3*S[si][12]-S[si][15]))).length;return JSON.stringify({bad,stores:per.filter(x=>sum(x[1].cats)).length})})()`));
+const fl = JSON.parse(ev(`(()=>{const {per}=budgets(scopeStores());const bad=per.filter(([si,b])=>S[si][16]&&b.total+(b.other?b.other.kept:0)!==Math.max(0,Math.floor(1.3*S[si][12]-S[si][15]))).length;return JSON.stringify({bad,stores:per.filter(x=>sum(x[1].cats)).length})})()`));
 console.log('  manual fill 130%:', JSON.stringify(fl)); ok(fl.bad === 0, 'fill-rate target formula');
 ev(`R.units='auto';R.force=false;runUI()`); $('aRun').click();
 const nd = JSON.parse(ev(`JSON.stringify({held:LASTPER.filter(x=>x[1].noCatDelta).length,servedHeld:LAST.filter(r=>LASTPER.find(x=>x[0]===r.si)[1].noCatDelta).length,alert:!!document.getElementById('aAForce')})`));
@@ -448,5 +448,25 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
   console.log('  alerts:', JSON.stringify(al));
   ok(['both','0','1'].every(c => al[c].noWhy === 0 && !al[c].codes.none), 'every 0-budget store has an exact reason code');
   ok(['both','0','1'].every(c => !al[c].generic && !al[c].other), 'alerts name only the chosen categories'); }
+// --- v20: toggle row, after-IST room, store chips, budget share, allocation summary
+{ const r = JSON.parse(ev(`(()=>{refresh2();const box=document.getElementById('cbenchBox'),row=box.tagName==='DIV'&&box.previousElementSibling&&box.previousElementSibling.tagName==='H2'&&box.nextElementSibling.classList.contains('hint');
+   let roomOk=true;for(let si=0;si<NS&&roomOk;si++)for(const c of [0,1]){const h=D.health[si][c];if(h&&h.base&&fillRoom(si,c,1.2)!==Math.floor(h.base*1.2-h.netIst))roomOk=false;if(h&&h.base&&Math.abs(h.fill-h.netIst/h.base)>1e-9)roomOk=false}
+   R.scope='filtered';R.units='auto';R.cat='both';R.share='prop';R.force=false;R.forceRoom=false;runUI();runPreview();
+   const chips=[...document.querySelectorAll('#aAlert .chip')],chipOk=chips.length>0&&chips.every(c=>c.title&&!/^SNITCH/.test(c.textContent));
+   const per=budgets(scopeStores()).per,sh=per.filter(x=>x[1].other&&x[1].other.kept>0);let mathOk=sh.length>0;
+   for(const [si,b] of sh){const o=b.other;if(b.total!==Math.floor(o.full*o.top/(o.top+o.total))||b.total+o.kept!==o.full)mathOk=false}
+   R.share='top';const per2=budgets(scopeStores()).per;const topOk=sh.every(([si,b])=>{const b2=per2.find(x=>x[0]===si)[1];return b2.total===b.other.full});
+   R.share='prop';const si0=sh.length?sh[0][0]:0,d1=otherDelta(si0).total;CBENCH='ideal';applyCatMix();const d2=otherDelta(si0).total;CBENCH='sales';applyCatMix();
+   document.getElementById('aRun').click();const sd=LASTSUM,sumOk=!!sd&&sd.units===sum(LAST.map(x=>x.units))&&sum(Object.values(sd.fac))===sd.units&&sum(sd.size)===sd.units&&sum(sd.ev)===sd.units&&sd.storeRows.length===new Set(LAST.map(x=>x.si)).size;
+   const fillOk=sd.storeRows.every(o=>o.fill[0]<0||o.fill[1]>=o.fill[0]),gapOk=sd.storeRows.every(o=>o.gaps.every(g=>g[2]>0&&Math.abs(g[3])<g[2]));
+   const html=document.getElementById('allocSum').innerHTML,ui=/Allocation summary/.test(html)&&/Gap closer by store/.test(html)&&/Facility/.test(html)&&/Evidence/.test(html);
+   return JSON.stringify({row,roomOk,chips:chips.length,chipOk,shared:sh.length,mathOk,topOk,d1,d2,sumOk,fillOk,gapOk,ui,other:sd.other,pp:+(sd.pp/sd.units).toFixed(3),eg:sd.storeRows[0]})})()`));
+  console.log('  v20:', JSON.stringify(r));
+  ok(r.row, 'category mix toggle on its own row between title and hint');
+  ok(r.roomOk, 'fill / room use net stock after JIT + IST');
+  ok(r.chipOk, 'force-allocate warnings name the stores (chips with hover)');
+  ok(r.mathOk && r.topOk, 'budget share: proportional = room x topwear delta / all deltas; "this run only" keeps the full room');
+  ok(r.d1 !== r.d2, 'other-category delta follows the category mix toggle');
+  ok(r.sumOk && r.fillOk && r.gapOk && r.ui, 'allocation summary totals add up; fill rises; gaps shrink'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
