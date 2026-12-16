@@ -18,13 +18,21 @@ import pytz
 from engine import config as C, demand, embeddings, health, similarity
 
 DATASETS = ["products", "store_sku", "stores", "ideal_mix", "size_sales", "b2b", "fresh_pool", "pp_codes", "fac_stock",
-            "replen_inputs"]
+            "replen_inputs", "cat_delta"]
 TEMPLATE = Path(__file__).resolve().parent.parent / "web" / "template.html"
 IMG_PREFIX = "https://cdn.shopify.com/s/files/1/0420/7073/7058/files/"
 
 
 # POC display names: the outlet stores' POC is shown as OUTLET (caps), not the person's name
 POC_RENAME = {"SRUSHTI": "OUTLET"}
+
+
+def _f0(v):
+    try:
+        v = float(v)
+        return 0.0 if v != v else v
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _poc(v):
@@ -386,7 +394,15 @@ def main():
     pp_fac = {r.CODE: r.FACILITY for r in d.get("pp_codes", pd.DataFrame(columns=["CODE"])).itertuples()
               if getattr(r, "FACILITY", None) and r.FACILITY not in ("SAPL-NORTH-TAURU", "SAPL-WH2")}
 
-    store_out, health_out = [], []
+    # other apparel categories per store (cat_delta.sql): [category index, ideal mix x10000, sales mix x10000, net after IST]
+    ocd = d.get("cat_delta", pd.DataFrame(columns=["BC", "CATEGORY", "IDEAL_MIX", "SALES_MIX", "NET_IST"]))
+    oc_names = sorted(ocd["CATEGORY"].dropna().unique().tolist())
+    oc_by = {}
+    for r in ocd.itertuples():
+        if r.BC == r.BC and r.CATEGORY in oc_names:
+            oc_by.setdefault(int(r.BC), []).append([oc_names.index(r.CATEGORY), round(_f0(r.IDEAL_MIX) * 10000),
+                                                    round(_f0(r.SALES_MIX) * 10000), round(_f0(r.NET_IST))])
+    store_out, health_out, other_out = [], [], []
     for i, r in store_rows.iterrows():
         store_out.append([int(r.BC), _s(r.STORE_NAME), _s(r.STORE_TYPE), _s(r.STATE), _s(r.CITY),
                           _s(r.ZONE) or "UNMAPPED", _s(r.CLUSTER) or "UNMAPPED", _s(r.CITY_CLUSTER),
@@ -396,6 +412,7 @@ def main():
                           1 if r.S_NET_IST == r.S_NET_IST and r.S_NET_IST is not None else 0,
                           _poc(_s(getattr(r, "POC", "")))])        # 17 cluster POC (STORE_CATEGORY_DELTA)
         health_out.append([hl.get((int(r.BC), c)) for c in cats])
+        other_out.append(oc_by.get(int(r.BC), []))
 
     print("Saved allocations + store rules...")
     from engine import alloc_log
@@ -408,7 +425,7 @@ def main():
         "calib": calib, "mixKeys": mix_keys, "palette": palette, "bands": bands,
         "weights": C.ALLOC_DEFAULT_WEIGHTS, "alloc": C.ALLOC, "rosMax": demand.ROS_MAX,
         "newDays": C.NEW_SKU_DAYS, "nudgeDays": C.NUDGE_DAYS, "freshDays": C.FRESH_DAYS,
-        "words": list(words), "stores": store_out, "health": health_out, "skus": skus, "nb": nb_out, "nbVis": nb_vis, "nbMeta": nb_meta, "nbW": NB_W,
+        "words": list(words), "stores": store_out, "health": health_out, "otherCats": other_out, "otherCatNames": oc_names, "skus": skus, "nb": nb_out, "nbVis": nb_vis, "nbMeta": nb_meta, "nbW": NB_W,
         "packs": C.PACKS, "pool": {str(k): v for k, v in pool.items()}, "ppCodes": {str(k): v for k, v in used.items()},
         "fresh": C.FRESH_RUN, "replen": replen_pl, "replenCfg": C.REPLEN, "repeat": repeat_b64, "facStock": fac_stock, "ppFac": pp_fac, "calibPct": C.SIM["calibration_percentile"], "stock": stock_b64, "stockW": 20, "sentRows": sent_b64, "skuStr": sku_str_b64,
         "nStores": len(st_bc),
