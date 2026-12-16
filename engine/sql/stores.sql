@@ -39,6 +39,25 @@ mix AS (
            MAX(UPPER(CLUSTER))                                              MIX_CLUSTER
     FROM SNITCH_DB.MAPLEMONK.GS_SHEET3 GROUP BY 1, 2
 ),
+smix AS (   -- weighted sales mix among apparel categories only (= categories in GS_SHEET3; longtail such as perfumes,
+            -- shoes, belts, bags, inner wear is excluded): 0.5 x L30 share + 0.3 x L15 share + 0.2 x L7 share,
+            -- a window with no sales is dropped and the other weights rescaled (as the metafield sales share)
+    SELECT bc, CATEGORY,
+           (0.5 * IFF(T30 > 0, Q30 / T30, 0) + 0.3 * IFF(T15 > 0, Q15 / T15, 0) + 0.2 * IFF(T7 > 0, Q7 / T7, 0))
+           / NULLIF(0.5 * IFF(T30 > 0, 1, 0) + 0.3 * IFF(T15 > 0, 1, 0) + 0.2 * IFF(T7 > 0, 1, 0), 0)  SALES_CAT_MIX
+    FROM (
+        SELECT bc, CATEGORY, Q30, Q15, Q7,
+               SUM(Q30) OVER (PARTITION BY bc) T30, SUM(Q15) OVER (PARTITION BY bc) T15, SUM(Q7) OVER (PARTITION BY bc) T7
+        FROM (
+            SELECT om.bc, COALESCE(om.cat_n, UPPER(om.NEW_CATEGORY)) CATEGORY,
+                   SUM(COALESCE(SALES_LAST_30_DAYS, 0)) Q30, SUM(COALESCE(SALES_LAST_15_DAYS, 0)) Q15,
+                   SUM(COALESCE(SALES_LAST_7_DAYS, 0)) Q7
+            FROM om
+            WHERE COALESCE(om.cat_n, UPPER(om.NEW_CATEGORY)) IN (SELECT DISTINCT UPPER(CATEGORY) FROM SNITCH_DB.MAPLEMONK.GS_SHEET3)
+            GROUP BY 1, 2
+        )
+    )
+),
 zone AS (
     SELECT BRANCH_CODE::INT bc, ANY_VALUE(CLUSTER_NAME) ZONE_CLUSTER, ANY_VALUE(UPPER(ZONE)) ZONE
     FROM SNITCH_DB.MAPLEMONK.STORE_ZONE_MAP GROUP BY 1
@@ -94,7 +113,7 @@ SELECT s.bc AS BC, s.STORE_NAME, s.STORE_TYPE, s.STATE, s.CITY,
        c2.CITY_CLUSTER, c2.PINCODE, s.CARPET_AREA,
        COALESCE(m.BASE_STOCK, s.OM_BASE_STOCK)                          AS BASE_STOCK,
        s.APPAREL_INV,
-       c.CATEGORY, m.IDEAL_CAT_MIX, c.DEPTH, c.CAT_INV, c.CAT_JIT, c.OPTIONS, c.CAT_L30,
+       c.CATEGORY, m.IDEAL_CAT_MIX, sm.SALES_CAT_MIX, c.DEPTH, c.CAT_INV, c.CAT_JIT, c.OPTIONS, c.CAT_L30,
        t.TARGET_MTD, t.TARGET_MONTH, a.ACTUAL_MTD,
        d.D_INV, d.D_JIT, d.D_IST_IN, d.D_IST_OUT, d.D_ROS7, d.D_LEAD, d.D_OUTWARD, d.D_CAT_BASE,
        ds.S_BASE, ds.S_INV, ds.S_NET_JIT, ds.S_NET_IST, ds.POC,
@@ -105,6 +124,7 @@ SELECT s.bc AS BC, s.STORE_NAME, s.STORE_TYPE, s.STATE, s.CITY,
 FROM store s
 JOIN cat c         ON c.bc = s.bc
 LEFT JOIN mix m    ON m.bc = s.bc AND m.CATEGORY = c.CATEGORY
+LEFT JOIN smix sm ON sm.bc = s.bc AND sm.CATEGORY = c.CATEGORY
 LEFT JOIN zone z   ON z.bc = s.bc
 LEFT JOIN city c2  ON c2.bc = s.bc
 LEFT JOIN tgt t    ON t.bc = s.bc
