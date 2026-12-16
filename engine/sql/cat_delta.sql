@@ -1,0 +1,44 @@
+-- Other apparel categories per store (everything in GS_SHEET3 except the engine's own categories; longtail such as
+-- perfumes, shoes, belts, bags is not in GS_SHEET3 so it is excluded): ideal mix, weighted sales mix, net stock after
+-- JIT + IST. The page turns these into category deltas (base stock x mix - net after IST) to share the fresh budget.
+WITH om AS (
+    SELECT om.BRANCH_CODE::INT bc,
+           COALESCE({OM_CAT_SYN}, IFF(UPPER(om.SKU_GROUP) REGEXP '^4(MSS|MSN|SHS|LSHS|BSHS|SFS|LSFS|BSFS).*', 'SHIRTS',
+                    IFF(UPPER(om.SKU_GROUP) REGEXP '^4(MST|RN|LRN|BRN|PL|LPL|BPL).*', 'T-SHIRTS', NULL)), UPPER(om.NEW_CATEGORY)) CATEGORY,
+           om.SALES_LAST_30_DAYS, om.SALES_LAST_15_DAYS, om.SALES_LAST_7_DAYS
+    FROM SNITCH_DB.MAPLEMONK.OFFLINE_MASTER om
+    WHERE om.BRANCH_CODE NOT IN ({EXCL_BRANCHES})
+      AND om.MARKETPLACE_MAPPED NOT IN ({EXCL_MARKETPLACES})
+      AND {OM_SKU_EXCL}
+),
+apparel AS (SELECT DISTINCT UPPER(CATEGORY) CATEGORY FROM SNITCH_DB.MAPLEMONK.GS_SHEET3),
+q AS (
+    SELECT bc, CATEGORY, SUM(COALESCE(SALES_LAST_30_DAYS, 0)) Q30, SUM(COALESCE(SALES_LAST_15_DAYS, 0)) Q15,
+           SUM(COALESCE(SALES_LAST_7_DAYS, 0)) Q7
+    FROM om WHERE CATEGORY IN (SELECT CATEGORY FROM apparel) GROUP BY 1, 2
+),
+smix AS (   -- same weighting as stores.sql: 0.5 x L30 share + 0.3 x L15 + 0.2 x L7, empty windows dropped
+    SELECT bc, CATEGORY,
+           (0.5 * IFF(T30 > 0, Q30 / T30, 0) + 0.3 * IFF(T15 > 0, Q15 / T15, 0) + 0.2 * IFF(T7 > 0, Q7 / T7, 0))
+           / NULLIF(0.5 * IFF(T30 > 0, 1, 0) + 0.3 * IFF(T15 > 0, 1, 0) + 0.2 * IFF(T7 > 0, 1, 0), 0) SALES_MIX
+    FROM (SELECT q.*, SUM(Q30) OVER (PARTITION BY bc) T30, SUM(Q15) OVER (PARTITION BY bc) T15,
+                 SUM(Q7) OVER (PARTITION BY bc) T7 FROM q)
+),
+imix AS (
+    SELECT TRY_TO_NUMBER(STORE_CODE) bc, UPPER(CATEGORY) CATEGORY, MAX(TRY_TO_NUMBER(CATEGORY_MIX, 10, 4)) IDEAL_MIX
+    FROM SNITCH_DB.MAPLEMONK.GS_SHEET3 GROUP BY 1, 2
+),
+scd AS (
+    SELECT TRY_TO_NUMBER(BRANCH_CODE) bc, UPPER(CATEGORY) CATEGORY,
+           SUM(COALESCE(INVENTORY, 0)) + SUM(COALESCE(JIT_QTY, 0)) + SUM(COALESCE(IST_JIT_QTY, 0))
+             - SUM(COALESCE(ROS_7D, 0)) * MAX(COALESCE(LEAD_TIME, 3)) - SUM(COALESCE(OUTWARD_QTY, 0))
+             - SUM(COALESCE(IST_GIVEN_QTY, 0)) NET_IST
+    FROM SNITCH_DB.MAPLEMONK.STORE_CATEGORY_DELTA GROUP BY 1, 2
+)
+SELECT COALESCE(i.bc, s.bc, d.bc) BC, COALESCE(i.CATEGORY, s.CATEGORY, d.CATEGORY) CATEGORY,
+       i.IDEAL_MIX, s.SALES_MIX, d.NET_IST
+FROM imix i
+FULL JOIN smix s ON s.bc = i.bc AND s.CATEGORY = i.CATEGORY
+FULL JOIN scd d  ON d.bc = COALESCE(i.bc, s.bc) AND d.CATEGORY = COALESCE(i.CATEGORY, s.CATEGORY)
+WHERE COALESCE(i.CATEGORY, s.CATEGORY, d.CATEGORY) IN (SELECT CATEGORY FROM apparel)
+  AND COALESCE(i.CATEGORY, s.CATEGORY, d.CATEGORY) NOT IN ({CATS})
