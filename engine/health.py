@@ -1,7 +1,8 @@
 """Store x category health: fill, options, STR, DOI, cut, freshness, and actual-vs-benchmark mixes.
 
 Benchmarks
-  category mix   GS_SHEET3 CATEGORY_MIX (ideal share of base stock)
+  category mix   GS_SHEET3 CATEGORY_MIX (ideal share of base stock), or the store's weighted sales share among
+                 apparel categories (SALES_CAT_MIX, longtail excluded); the page toggles between them (default sales)
   metafield mix  GS_T_SHIRTS_IDEAL_MIX (collar|designs) / GS_SHIRTS_IDEAL_MIX (designs)
   colour mix     the store's cluster 90-day offline sales share by colour (no colour ideal is maintained)
   price mix      the store's own 90-day sales share by MRP band
@@ -191,6 +192,8 @@ def build(stores, store_sku, products, ideal_mix, size_sales):
             "size": [[round(x / sz_sale.sum(), 3) if sz_sale.sum() else 0 for x in sz_sale],
                      [round(x / sz_inv.sum(), 3) if sz_inv.sum() else 0 for x in sz_inv]],
             "idealCat": round(_f(r.IDEAL_CAT_MIX), 3),
+            # weighted sales share among apparel categories (stores.sql smix); the page rebuilds base / fill / options from it
+            "salesCat": round(_f(getattr(r, "SALES_CAT_MIX", 0)), 3), "baseStock": round(_f(r.BASE_STOCK)),
             "target": round(tgt), "actual": round(_f(r.ACTUAL_MTD)),
         }
     return health, palette
