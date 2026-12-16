@@ -423,13 +423,12 @@ function lineValue(f,line,type,g,w,maxStr,k,si){
 //                  the store's colour gap. Family colours skip the demand bar and DOI check but never the budget / WH stock.
 // min units per store per warehouse: a store x WH below the minimum is dropped and the run repeated, so the freed
 // stock goes to other stores (repeat until every store x WH in the file has >= the minimum)
-const INFO={share:()=>['Budget share — room for other categories',`<p>A store's fresh room is shared with every apparel category that is short, not only Shirts / T-shirts.</p>
-<p class="mut">Delta = base stock × category mix (${CBENCH==='sales'?'sales mix':'ideal mix'}) − net stock after JIT + IST. Longtail (perfumes, shoes, belts …) is not counted.</p>
-<table class="mini2"><thead><tr><th>Example: room 500</th><th class="n">Shirts</th><th class="n">T-shirts</th><th class="n">Jeans</th><th class="n">Jackets</th><th class="n">This run gets</th></tr></thead><tbody>
-<tr><td>Delta</td><td class="n">200</td><td class="n">100</td><td class="n">150</td><td class="n">50</td><td></td></tr>
-<tr><td><b>Proportional</b></td><td class="n">200</td><td class="n">100</td><td class="n mut">150</td><td class="n mut">50</td><td class="n"><b>300</b> = 500 × 300 ÷ 500</td></tr>
-<tr><td><b>This run only</b></td><td class="n">333</td><td class="n">167</td><td class="n mut">0</td><td class="n mut">0</td><td class="n"><b>500</b></td></tr></tbody></table>
-<p class="mut">When no other category is short both give the same. Manual units / styles per store are used as given.</p>`],
+const INFO={share:()=>['Budget share — how a store\'s budget is used',`<p>Example: a store with <b>250</b> units of budget. Category delta (category base − stock after JIT + IST): Shirts <b>0</b>, T-shirts <b>100</b>, Jeans <b>150</b> (an other apparel category).</p>
+<table class="mini2"><thead><tr><th>Mode</th><th class="n">Shirts</th><th class="n">T-shirts</th><th class="n">Left for Jeans</th><th>In short</th></tr></thead><tbody>
+<tr><td><b>Share with others</b></td><td class="n">0</td><td class="n">100</td><td class="n">150</td><td>250 × 100 ÷ (100 + 150) = 100. Auto / fill-% budgets only; manual units are used as given.</td></tr>
+<tr><td><b>Topwear room only</b></td><td class="n">0</td><td class="n">≤ 250</td><td class="n mut">0</td><td>All 250 to Shirts / T-shirts, split by delta. No spill-over: what T-shirts cannot use stays unused.</td></tr>
+<tr><td><b>Use full budget</b></td><td class="n">rest</td><td class="n">first</td><td class="n mut">0</td><td>All 250 is sent. T-shirts first (they have the delta); what T-shirts cannot use moves to Shirts.</td></tr></tbody></table>
+<p class="mut">Use full budget with no delta in either category splits by the ${CBENCH==='sales'?'sales':'ideal'} category mix (e.g. Shirts 30% · T-shirts 10% → 188 / 62). No category caps: meta, colour, price and size gaps pick the SKUs. Demand, DOI cap, store rules and the ${MIN_SW()}-unit minimum per store × warehouse still apply, so a store can still end short when not enough SKUs fit (see "Used" in Budget per store).</p>`],
  order:()=>['Store order — who gets stock first',`<p>All three use the same scores, stock and rules. They only differ in <b>which store is served next</b>.</p>
 <p class="mut">Example: 4 new styles, 12 units each (48 units), 4 stores. A scores best, D lowest. Each store has room for 3 styles.</p>
 <table class="mini2"><thead><tr><th>Order</th><th class="n">A</th><th class="n">B</th><th class="n">C</th><th class="n">D</th><th>In short</th></tr></thead><tbody>
@@ -453,7 +452,7 @@ function allocate(ks,sts,mode,cfg,w,opts){opts=opts||{};const min=opts.minSW!=nu
   for(const key of low)if(!seen.has(key)){seen.add(key);const [si,fac]=key.split('|');whHeld.push({si:+si,fac,units:u.get(key)})}
   out.forEach((r,i)=>{if(FS[i].some(x=>low.has(r.si+'|'+x.fac)))banL.add(r.si*K.length+r.k)})}     // drop those lines, re-run: the stock goes elsewhere
  if(min>0)for(let g=0;g<10;g++){const {FS,low}=lowOf(out);if(!low.size)break;                         // safety: never ship a store x facility below the minimum
-  const keep=out.filter((r,i)=>!FS[i].some(x=>low.has(r.si+'|'+x.fac)));for(const k of ['ruleSkips','replenHeld','ruleLess'])keep[k]=out[k];out=keep}
+  const keep=out.filter((r,i)=>!FS[i].some(x=>low.has(r.si+'|'+x.fac)));for(const k of ['ruleSkips','replenHeld','ruleLess','why','pre'])keep[k]=out[k];out=keep}
  out.whHeld=whHeld;out.minSW=min;return out}
 function allocate1(ks,sts,mode,cfg,w,opts){
  opts=opts||{};
@@ -471,37 +470,39 @@ function allocate1(ks,sts,mode,cfg,w,opts){
  let maxStr=0;for(const si of sts)for(const c of [0,1]){const h=D.health[si][c];if(h)maxStr=Math.max(maxStr,h.str)}
  const skips=[],held=[],cand=[],minP=opts.fresh?(D.fresh.min_proj_30d||2)/30:0,clusOf=new Map();
  const clusterFactor=(k,si)=>{if(!clusOf.has(k))clusOf.set(k,clusterRank(k).fac);return clusOf.get(k).get(S[si][6])||0};
+ const PRE=new Map(),pre=(si,w)=>{const o=PRE.get(si)||{};o[w]=(o[w]||0)+1;PRE.set(si,o)};   // per store: lines that never became candidates
  for(const k of ks){if(!poolOf(k))continue;for(const si of sts){
   const f=storeFactors(si,k);if(!f)continue;f.clus=clusterFactor(k,si);const has=!!STOCK[si*K.length+k];
   const type=mode==='fresh'?'FRESH':mode==='replen'?'REPLEN':(has?'REPLEN':'FRESH');
-  if(type==='FRESH'&&has)continue;if(type==='REPLEN'&&!has)continue;
+  if(type==='FRESH'&&has){pre(si,'carried');continue}if(type==='REPLEN'&&!has)continue;
   if(opts.ftype){const rp=REPEAT.has(si*K.length+k);if(opts.ftype==='fresh'&&rp||opts.ftype==='repeat'&&!rp)continue}
   {const m=(D.health[si][f.c]||{mix:{}}).mix[f.mk];f.hot=!!m&&(m[2]||0)>(m[0]||0)}           // metafield sells above its ideal share
   if(type==='REPLEN'){const key=si*K.length+k,rp=RPL.get(key);       // replen: Store_Replen gate + own-SKU ROS only
    if(!rp){held.push({si,k,why:RPL_NO.get(key)||5});continue}f.p=rp.ros;f.ev=3;f.core=rp.core}
-  else if(f.p*cfg.cover<2||f.p<minP)continue;          // not enough projected demand for this fresh line
-  const rh=ruleHit(si,k);if(rh&&rh.block){skips.push({si,k,rule:rh.block});continue}          // store rule: never sent here
+  else if(f.p*cfg.cover<2||f.p<minP){pre(si,'demand');continue}          // not enough projected demand for this fresh line
+  const rh=ruleHit(si,k);if(rh&&rh.block){skips.push({si,k,rule:rh.block});pre(si,'rule');continue}          // store rule: never sent here
   cand.push({k,si,f,type,has,less:rh&&rh.less||null})}}
  const heap=[],push=x=>{heap.push(x);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p].v>=heap[i].v)break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}},
   pop=()=>{const t=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a].v>heap[m].v)m=a;if(b<heap.length&&heap[b].v>heap[m].v)m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return t};
  const maxC=opts.maxColours==null?Infinity:opts.maxColours,famSent=new Map(),ksSet=new Set(ks);
  const famFull=(si,k)=>{const st=famSent.get(si+'|'+famOf(k));return st&&!st.has(k)&&st.size>=maxC};
  const taken=new Set();        // one line per store x SKU (a family colour is never picked again by the greedy pass)
- const evalC=x=>{if(taken.has(x.si*K.length+x.k))return null;const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return null;if(x.type==='FRESH'&&famFull(x.si,x.k))return null;const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,FB?cfg:cfgOwn);if(!line||opts.banSW&&opts.banSW.has(x.si*2+line.z)||opts.banL&&opts.banL.has(x.si*K.length+x.k))return null;
-  if(EXH&&exPP&&line.packType!=='PREPACK')return null;                      // exhaust prepacks only: loose stays in the WH
+ let WHY='';const no=w=>{WHY=w;return null};   // why the last evalC said no (budget-used reasons)
+ const evalC=x=>{if(taken.has(x.si*K.length+x.k))return no('taken');const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return no('catfull'+x.f.c);if(x.type==='FRESH'&&famFull(x.si,x.k))return no('colours');const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,FB?cfg:cfgOwn);if(!line)return no('stock');if(opts.banSW&&opts.banSW.has(x.si*2+line.z)||opts.banL&&opts.banL.has(x.si*K.length+x.k))return no('min');
+  if(EXH&&exPP&&line.packType!=='PREPACK')return no('exh');                      // exhaust prepacks only: loose stays in the WH
   if(x.less&&x.type==='REPLEN'){if(line.packType==='PREPACK'){if(line.packs>1){const n=Math.ceil(line.packs/2),r=D.packs.prepack[String(line.depth)];line.packs=n;line.split=r.map(v=>v*n);line.units=n*line.depth}}
    else{line.split=line.split.map(v=>Math.ceil(v/2));line.units=sum(line.split)}}            // store rule "send less": half the replen line
-  if(line.units>room){if(x.type==='FRESH'||x.type==='REPLEN'||line.packType==='PREPACK')return null;   // fresh sets, replen lines (minimums / size check) and packs are never cut down
-   line.split=line.split.map(v=>Math.floor(v*room/line.units));line.units=sum(line.split);if(!line.units)return null}
+  if(line.units>room){if(x.type==='FRESH'||x.type==='REPLEN'||line.packType==='PREPACK')return no('big');   // fresh sets, replen lines (minimums / size check) and packs are never cut down
+   line.split=line.split.map(v=>Math.floor(v*room/line.units));line.units=sum(line.split);if(!line.units)return no('big')}
   const st=STOCK[x.si*K.length+x.k],have=st?st[2]+st[7]:0,maxDoi=S[x.si][10]||90;
-  if(!x.force&&x.f.p*maxDoi<0.5*(have+line.units)*(x.type==='FRESH'?0.5:1))return null;   // would sit far beyond the store's DOI cap
+  if(!x.force&&x.f.p*maxDoi<0.5*(have+line.units)*(x.type==='FRESH'?0.5:1))return no('doi');   // would sit far beyond the store's DOI cap
   // colour family: start a style at a store only if its other available colours (up to the cap) also fit the room,
   // so the style goes complete; family colours themselves are committed right after (see commit)
   if(x.type==='FRESH'&&!x.force&&!famSent.has(x.si+'|'+famOf(x.k))){let need=line.units,n=1;
    for(const k2 of FAM.get(famOf(x.k))||[]){if(n>=maxC)break;if(k2===x.k||!ksSet.has(k2)||STOCK[x.si*K.length+k2]||taken.has(x.si*K.length+k2))continue;
     if(opts.ftype&&((opts.ftype==='fresh')===REPEAT.has(x.si*K.length+k2)))continue;const p2=poolOf(k2);if(!p2)continue;
     const l2=buildLine(k2,x.si,'FRESH',p2,0,FB?cfg:cfgOwn);if(l2){need+=l2.units;n++}}
-   if(need>room)return null}
+   if(need>room)return no('family')}
   const val=lineValue(x.f,line,x.type,g,w,maxStr,x.k,x.si);if(x.less)val.s*=0.5;return {line,val}};
  // store order: 'even' = every store gets its n-th line before any store its (n+1)-th; 'prio' = stores in rank order
  // opts.newFirst: newer WH inwards go first (inward age in days), the score breaks ties within the same day
@@ -537,8 +538,17 @@ function allocate1(ks,sts,mode,cfg,w,opts){
   commit(x,e)}};
  run();
  if(!FB){FB=P2=true;for(const x of cand){if(taken.has(x.si*K.length+x.k))continue;const e=evalC(x);if(e){x.v=keyOf(x,e.val.s);push(x)}}run()}
+ // Use full budget: room a category could not use moves to the other category of the store, then the engine runs again
+ if(opts.spill&&opts.budget)for(let round=0;round<3;round++){let moved=0;
+  for(const si of sts){const g0=gaps(si,0),g1=gaps(si,1);if(!opts.spill.includes(0)||!opts.spill.includes(1))break;
+   const l0=Math.max(0,g0.room),l1=Math.max(0,g1.room);if(l0>5&&l1<=5){g1.room+=l0;g1.roomHot+=l0;g0.room=g0.roomHot=0;moved+=l0}else if(l1>5&&l0<=5){g0.room+=l1;g0.roomHot+=l1;g1.room=g1.roomHot=0;moved+=l1}}
+  if(!moved)break;for(const x of cand){if(taken.has(x.si*K.length+x.k))continue;const e=evalC(x);if(e){x.v=keyOf(x,e.val.s);push(x)}}run()}
  if(opts.exhaust){EXH=true;for(const si of sts)for(const c of [0,1]){const g=gaps(si,c);g.room=g.roomHot=1e9}   // budget lifted for every store in scope
   for(const x of cand){if(taken.has(x.si*K.length+x.k))continue;const e=evalC(x);if(e){x.v=keyOf(x,e.val.s);push(x)}}run();EXH=false}
+ // budget-used reasons: for every store with room left, why each remaining candidate could not be sent
+ if(opts.budget){const why=new Map();for(const x of cand){const left=(gaps(x.si,0).room>0?gaps(x.si,0).room:0)+(gaps(x.si,1).room>0?gaps(x.si,1).room:0);if(left<=0)continue;
+   if(evalC(x)){WHY='late'}if(WHY==='taken')continue;const o=why.get(x.si)||{};o[WHY]=(o[WHY]||0)+1;why.set(x.si,o)}
+  out.why=why;out.pre=PRE}
  out.ruleSkips=skips;out.replenHeld=held;out.ruleLess=out.filter(r=>r.less).length;
  return out;
 }
@@ -983,18 +993,19 @@ function freshBudget(si,catMode,spec){
  // Budget share: the store room is shared with other apparel categories that are short (proportional to delta);
  // 'top' gives all of it to the categories of this run. Manual units / styles are taken as given.
  let other=null;
- if(total&&(kind==='auto'||kind==='fill')){const od=otherDelta(si),G0=sum(cs.map(gap));
+ const all=spec.share==='all';   // Use full budget: no share for other categories, no category caps, no hold for missing delta
+ if(total&&!all&&(kind==='auto'||kind==='fill')){const od=otherDelta(si),G0=sum(cs.map(gap));
   for(const c of [0,1])if(!cs.includes(c)&&gap(c)>0){od.list.unshift([cn(c),Math.round(gap(c))]);od.total+=Math.round(gap(c))}   // topwear category not in this run
   if(od.total>0&&G0>0){const keep=spec.share==='top'?total:Math.floor(total*G0/(G0+od.total));other={...od,full:total,kept:total-keep,top:G0,mode:spec.share||'prop'};total=keep}}
  if(!total)return {total:0,cats,min,code:'zero',why:'0 units / styles set for this store in the Store plan'};
  const g=cs.map(gap),G=sum(g);
- if(G<=0&&!spec.force)return {total,cats,min,other,code:'noCatDelta',det:det(),why:f0(total)+'u room in the store, but '+(cs.length>1?'both '+catName+' are':catName+' is')+' at or above category base',noCatDelta:true};
- const bw=cs.map(c=>hc(c)?hc(c).catBase:0),share=i=>G>0?g[i]/G:(sum(bw)?bw[i]/sum(bw):1/cs.length);
- if(G<=0)lim=()=>Infinity;                       // forced: the category caps would be 0, so they are lifted
+ if(G<=0&&!spec.force&&!all)return {total,cats,min,other,code:'noCatDelta',det:det(),why:f0(total)+'u room in the store, but '+(cs.length>1?'both '+catName+' are':catName+' is')+' at or above category base',noCatDelta:true};
+ const bw=cs.map(c=>hc(c)?(all?hc(c).catMix:hc(c).catBase):0),share=i=>G>0?g[i]/G:(sum(bw)?bw[i]/sum(bw):1/cs.length);
+ if(G<=0||all)lim=()=>Infinity;                       // forced: the category caps would be 0, so they are lifted
  if(kind==='options'){cs.forEach((c,i)=>{cats[c]=Math.round(total*share(i))*depth(c)});min=Math.round(min*sum(cs.map((c,i)=>share(i)*depth(c))));total=sum(cats)}
  else{cs.forEach((c,i)=>{cats[c]=Math.min(Math.floor(total*share(i)),lim(c))});
   let left=total-sum(cats);for(const c of cs){const add=Math.min(left,lim(c)-cats[c]);if(add>0){cats[c]+=add;left-=add}}}   // spill-over to the other category
- return {total,cats,min,other,forced:G<=0,det:det(),code:sum(cats)?'':'capped',why:sum(cats)?(G<=0?'forced: '+f0(total)+'u split by category base':''):(cs.length>1?'both '+catName+' are':catName+' is')+' at or above '+pct+'% of category base, so the store room cannot be used'}}
+ return {total,cats,min,other,all,forced:G<=0&&!all,det:det(),code:sum(cats)?'':'capped',why:sum(cats)?(all?(G>0?'full budget, split by category delta':'full budget, split by '+catMixLbl()):G<=0?'forced: '+f0(total)+'u split by category base':''):(cs.length>1?'both '+catName+' are':catName+' is')+' at or above '+pct+'% of category base, so the store room cannot be used'}}
 
 const HT={store:'Store name',fillS:'STORE fill after JIT + IST, all categories = (inventory + JIT + IST in − ROS 7d × lead time − outward − IST given) ÷ store base stock (STORE_CATEGORY_DELTA)',
  bud:'Fresh units the store can take in an auto run = '+Math.round(D.fresh.fill_budget*100)+'% × base stock − net stock after JIT + IST, split by Shirts / T-shirts delta. 0 ⚠ = room in the store but no Shirts / T-shirts delta (held back unless forced)',
@@ -1178,7 +1189,7 @@ function runUI(){
  if(R.units==='manual'&&R.mkind!=='fill')document.getElementById('rUnitsSel').insertAdjacentHTML('beforeend',`<div style="margin-top:6px">${radio('rper',[['same','Same for all','Every store gets up to the same number'],['store','Per store','Set each store\'s own number in the Store plan below']],R.per)}</div>`);
  document.getElementById('rOrder').innerHTML=`<span class="mut" style="font-size:12px">Store order</span>${ibtn('order')}<br>${radio('rorder',[['best','Best fit'],['even','Even spread'],['prio','Priority']],R.order)}`;
  document.getElementById('rCat').innerHTML=radio('rcat',[['both','Both','Split between Shirts and T-shirts by category gap (category base − net stock after IST)'],['0','Shirts','Only Shirts'],['1','T-shirts','Only T-shirts']],R.cat)
-  +`<div style="margin-top:6px"><span class="mut" style="font-size:12px">Budget share</span>${ibtn('share')}<br>${radio('rshare',[['prop','Proportional','Other apparel categories that are short (Jeans, Trousers, Jackets …) keep their share of the store room: this run gets room × its delta ÷ the delta of all short categories'],['top','This run only','All the store room goes to the categories of this run']],R.share)}</div>`;
+  +`<div style="margin-top:6px"><span class="mut" style="font-size:12px">Budget share</span>${ibtn('share')}<br>${radio('rshare',[['prop','Share with others','Jeans, Jackets … that are short keep their part of the store room; Shirts / T-shirts get room × their delta ÷ all deltas, each capped at its own room'],['top','Topwear room only','All the budget goes to Shirts / T-shirts, split by their delta; what one category cannot use stays unused'],['all','Use full budget','Spends the whole budget: split by category delta (no delta: by category mix), no category caps, unused room moves to the other category. Meta / colour / size gaps choose the SKUs']],R.share)}</div>`;
  const root=document.getElementById('t-alloc');
  wireRadio(root,'rscope',v=>{R.scope=v;runUI()});wireRadio(root,'rper',v=>{R.per=v;if(v==='store')R.planOpen=true;runUI()});
  wireRadio(root,'rorder',v=>{R.order=v;if(v==='prio')R.planOpen=true;runUI()});wireRadio(root,'runits',v=>{R.units=v;runUI()});wireRadio(root,'rcat',v=>{R.cat=v;renderRF()});wireRadio(root,'rshare',v=>{R.share=v;renderRF()});
@@ -1318,12 +1329,26 @@ let LAST=[],LASTPER=[],RAN=false,LASTSUM=null;
 document.getElementById('aRun').onclick=()=>{
  const t0=performance.now(),sts=scopeStores(),{m,per}=budgets(sts),exh=false,
   use=exh?sts:per.filter(x=>sum(x[1].cats)>0).map(x=>x[0]),ks=poolSkus();
- const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,newFirst:true,budget:m,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol}):[];
+ const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,newFirst:true,budget:m,spill:R.share==='all'&&R.cat==='both'?[0,1]:null,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol}):[];
  if(out.length){const ag=k=>{const d=daysSince(K[k][29]);return d<0?1e4:d};out.sort((p,q)=>ag(p.k)-ag(q.k))}   // newest WH inward first
  LAST=out;LASTPER=per;RAN=true;renderAlloc(out,ks,sts,per,performance.now()-t0);document.getElementById('aCsv').disabled=!out.length;document.getElementById('aSave').disabled=!out.length;
 };
 // ---- Allocation summary (run result + saved allocations): mix of what was sent, and how much each store's gaps closed.
 // Gap = benchmark share − stock share (pp), stock share after = (share × stock + units added) ÷ (stock + units of the category).
+// Budget used per store and the main reason it was not used up (counts of SKUs that could not be sent while room was left)
+const WHYL={catfull0:'Shirts budget used up',catfull1:'T-shirts budget used up',stock:'stock taken by other stores',min:'store × WH under the minimum dropped',big:'pack / set bigger than room left',
+ family:'colour family does not fit room',doi:'would exceed DOI cap',colours:'colours-per-style cap',demand:'below the demand bar',carried:'already at the store',rule:'store rule',late:'not reached'};
+function budgetUse(out,si,b){const u=sum(out.filter(r=>r.si===si).map(r=>r.units)),t=sum(b.cats);if(!t)return null;   // held-back stores have no budget to use
+ const st=u>=t*0.95?'full':u>0?'part':'none',w={...((out.why&&out.why.get(si))||{})},pr=(out.pre&&out.pre.get(si))||{};delete w.exh;
+ const wh=sum((out.whHeld||[]).filter(x=>x.si===si).map(x=>x.units));
+ // a category with 0 budget (no delta / not in the run) is not why the budget it did get stayed unused: shown in the hover only
+ const zero=c=>!(b.cats[c]>0),lab=k=>/^catfull/.test(k)&&zero(+k.slice(-1))?(c=>(c?'T-shirts':'Shirts')+' got no budget (no delta)')(+k.slice(-1)):WHYL[k]||k;
+ const main=st==='full'?'':Object.keys(w).filter(k=>k!=='late'&&!(/^catfull/.test(k)&&zero(+k.slice(-1)))).sort((p,q)=>w[q]-w[p])[0]||(wh?'min':pr.demand?'demand':'none');
+ const lbl=main==='none'?'no SKUs left that fit':lab(main);
+ const tip=[`Used ${u} of ${t}`,...Object.entries(w).filter(([k])=>k!=='late').sort((p,q)=>q[1]-p[1]).map(([k,n])=>`${lab(k)}: ${n} SKU${n===1?'':'s'}`),
+  wh?`store × WH under ${MIN_SW()} dropped: ${wh} units`:'',pr.demand?`below the demand bar: ${pr.demand} SKUs`:'',pr.carried?`already at the store: ${pr.carried} SKUs`:'',pr.rule?`store rule: ${pr.rule} SKUs`:''].filter(Boolean).join('\n');
+ return {u,t,st,main,lbl,tip}}
+const useCell=x=>x?`<span class="fillbar"><i style="width:${Math.min(100,x.u/x.t*100)}%"></i></span>${f0(x.u)} / ${f0(x.t)} <span class="chip ${x.st==='full'?'st3':x.st==='part'?'st2':'st0'}" title="${esc(x.tip)}">${x.st==='full'?'Full':x.st==='part'?'Partial':'None'}</span>${x.main?` <span class="chip" title="${esc(x.tip)}">${esc(x.lbl)}</span>`:''}`:'<span class="mut">–</span>';
 function summaryData(out,per){
  const add=(o,k,u)=>{if(k!=null&&k!=='')o[k]=(o[k]||0)+u},T={units:0,pp:0,packs:0},fac={},meta={},col={},band={},ev=[0,0,0,0],size=Array(10).fill(0);
  const FS=facSplit(out);out.forEach((r,i)=>{T.units+=r.units;if(r.packType==='PREPACK'){T.pp+=r.units;T.packs+=r.packs||0}
@@ -1346,7 +1371,8 @@ function summaryData(out,per){
   gaps:o.gaps.sort((p,q)=>(q[2]-Math.abs(q[3]))-(p[2]-Math.abs(p[3]))).slice(0,4)})).sort((p,q)=>q.units-p.units);
  const other=per?sum(per.map(x=>x[1].other?x[1].other.kept:0)):0;
  return {v:1,units:T.units,lines:out.length,styles:new Set(out.map(r=>famOf(r.k))).size,skus:new Set(out.map(r=>r.k)).size,stores:st.size,
-  pp:T.pp,packs:T.packs,other,fac,meta,col,band,ev,size,storeRows:stores}}
+  pp:T.pp,packs:T.packs,other,fac,meta,col,band,ev,size,storeRows:stores,
+  bud:per?(()=>{const xs=per.map(([si,b])=>budgetUse(out,si,b)).filter(Boolean);return {t:sum(xs.map(x=>x.t)),u:sum(xs.map(x=>x.u)),full:xs.filter(x=>x.st==='full').length,part:xs.filter(x=>x.st==='part').length,none:xs.filter(x=>x.st==='none').length}})():null}}
 const SI_OF=new Map(S.map((s,i)=>[s[0],i]));
 function hbars(obj,label,tot,keys,max=8,tip=''){const ks=(keys||Object.keys(obj).sort((p,q)=>obj[q]-obj[p])).filter(x=>obj[x]>0),top=ks.slice(0,max),rest=sum(ks.slice(max).map(x=>obj[x]));
  const rows=rest?[...top.map(x=>[x,obj[x]]),['Other '+(ks.length-max),rest]]:top.map(x=>[x,obj[x]]),mx=Math.max(1,...rows.map(x=>x[1]));if(!rows.length)return '';
@@ -1355,7 +1381,8 @@ function summaryHtml(d,open){if(!d||!d.units)return '';const u=d.units,szk=SZ.fi
  const evo=Object.fromEntries(EVTXT.map((t,i)=>[t,d.ev[i]]));
  return `<details style="margin-top:8px"${open?' open':''}><summary class="mut" style="cursor:pointer">Allocation summary</summary>
  <div class="kpi" style="margin-top:6px"><div><b>${f0(u)}</b><span>units · ${f0(d.lines)} lines</span></div><div><b>${f0(d.styles)}</b><span>styles · ${f0(d.skus)} SKUs</span></div>
- <div><b>${f0(d.stores)}</b><span>stores</span></div><div title="Prepack units ÷ all units"><b>${pc(d.pp/u)}</b><span>prepack units · ${f0(d.packs)} packs</span></div>
+ <div><b>${f0(d.stores)}</b><span>stores</span></div>
+ ${d.bud&&d.bud.t?`<div title="Units sent ÷ the store budgets. Full ≥ 95% · ${d.bud.full} full · ${d.bud.part} partial · ${d.bud.none} none (reasons per store in Budget per store)"><b class="${d.bud.u/d.bud.t<.9?'warn':''}">${pc(d.bud.u/d.bud.t)}</b><span>budget used · ${d.bud.full} full · ${d.bud.part} partial · ${d.bud.none} none</span></div>`:''}<div title="Prepack units ÷ all units"><b>${pc(d.pp/u)}</b><span>prepack units · ${f0(d.packs)} packs</span></div>
  ${d.other?`<div title="Store room left for other apparel categories that are short (Budget share: Proportional)"><b>${f0(d.other)}</b><span>kept for other categories</span></div>`:''}</div>
  <div class="sgrid">${hbars(d.fac,'Facility',u)}${hbars(szo,'Sizes',u,szk,10)}${hbars(d.meta,'Meta',u)}${hbars(d.col,'Colour',u)}${hbars(d.band,'Price band',u,(D.bands||[]).filter(b=>d.band[b]),10)}
  ${hbars(evo,'Evidence',u,EVTXT,4,'How much sales history backs the demand projection of the lines')}</div></details>
@@ -1389,8 +1416,8 @@ function renderAlloc(out,ks,sts,per,ms){
  ${noProj?`<div class="hint" style="margin-top:4px">${noProj} fresh-pool SKUs have no demand projection (no similar SKUs) and were skipped.</div>`:''}
  ${!out.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no store in scope has budget (fill after JIT + IST already ≥ '+Math.round(D.fresh.fill_budget*100)+'%), or no fresh SKU clears the demand bar.</div>':''}
  <details style="margin-top:8px"><summary class="mut" style="cursor:pointer">Budget per store (${per.length})</summary><div class="scroll" style="max-height:320px"><table class="mini2"><thead><tr><th>Store</th><th>Cluster</th>
-  <th class="n" title="Store base stock (STORE_CATEGORY_DELTA)">Base</th><th class="n" title="${esc(HT.fillS)}">Fill after IST</th><th class="n">Budget</th><th class="n">Shirts budget → used</th><th class="n">T-shirts budget → used</th><th>Note</th></tr></thead><tbody>${
-  per.map(([si,b])=>{const sf=storeFill(si),u=(used[si*2]||0)+(used[si*2+1]||0),lowMin=b.min&&sum(b.cats)&&u<b.min;return `<tr${lowMin?' class="warn"':''}><td>${esc(S[si][1])}</td><td>${esc(S[si][6])}</td><td class="n">${f0(S[si][12])}</td><td class="n">${sf?pc(sf.ist):'–'}</td><td class="n">${f0(b.total)}</td>
+  <th class="n" title="Store base stock (STORE_CATEGORY_DELTA)">Base</th><th class="n" title="${esc(HT.fillS)}">Fill after IST</th><th class="n">Budget</th><th title="Units sent of the store budget; hover the chips for why the rest was not used">Used</th><th class="n">Shirts budget → used</th><th class="n">T-shirts budget → used</th><th>Note</th></tr></thead><tbody>${
+  per.map(([si,b])=>{const sf=storeFill(si),u=(used[si*2]||0)+(used[si*2+1]||0),lowMin=b.min&&sum(b.cats)&&u<b.min;return `<tr${lowMin?' class="warn"':''}><td>${esc(S[si][1])}</td><td>${esc(S[si][6])}</td><td class="n">${f0(S[si][12])}</td><td class="n">${sf?pc(sf.ist):'–'}</td><td class="n">${f0(b.total)}</td><td style="white-space:nowrap">${useCell(budgetUse(out,si,b))}</td>
   <td class="n">${b.cats[0]} → ${used[si*2]||0}</td><td class="n">${b.cats[1]} → ${used[si*2+1]||0}</td><td class="mut" title="${esc(b.other?'Other categories short: '+b.other.list.map(x=>x[0]+' '+x[1]+'u').join(', '):'')}">${esc((b.why||'')+(lowMin?' below min '+b.min+'u':'')+(b.other&&b.other.kept?(b.why?' · ':'')+f0(b.other.kept)+'u kept for other categories':''))}</td></tr>`}).join('')}</tbody></table></div></details>
  ${summaryHtml(LASTSUM=summaryData(out,per),true)}`;
  const el=document.getElementById('allocTbl');
