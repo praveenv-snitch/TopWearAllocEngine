@@ -59,6 +59,10 @@ button.sm{padding:3px 8px;font-size:12px}tr.sel td{background:#eef2ff}.chip.rule
 .b-nrc{background:#fee2e2;color:#991b1b}.b-pp{background:#e0e7ff;color:#3730a3}
 .tlstack{display:flex;flex-direction:column;gap:3px;align-items:flex-start}.kpi div.click{cursor:pointer}.kpi div.click:hover{border-color:var(--acc)}.kpi div.click.on{border-color:var(--acc);background:#eef2ff}.b-obv{background:#fef3c7;color:#92400e}.b-oth{background:#f1f5f9;color:#475569}
 .bar2{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px 16px;margin-top:8px}.sgrid h3{margin:4px 0}
+.sgrid .bar .l{width:92px;font-size:12px}.sgrid .bar .d{width:62px;text-align:right;font-size:12px}.bar .a.alt{background:#c7d2fe}
+.fillbar{display:inline-block;width:90px;height:8px;background:#f1f3f7;border-radius:4px;position:relative;vertical-align:middle;margin-right:6px}
+.fillbar i{position:absolute;left:0;top:0;bottom:0;background:#93b4ff;border-radius:4px}.fillbar b{position:absolute;top:-2px;bottom:-2px;width:2px;background:#111827}
 .recent{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}.recent a{cursor:pointer}
 .simgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:10px}
 .sc{position:relative;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;overflow:hidden;display:flex;flex-direction:column}
@@ -125,7 +129,7 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
 <!-- ================= TAB 2 ================= -->
 <section class="tab" id="t-health">
  <div class="card"><div class="filters" id="f2"></div><div class="hint" id="fNote" style="margin-top:6px"></div></div>
- <div class="card"><div class="bar2" style="justify-content:space-between"><h2>Store Health</h2><span id="cbenchBox"></span></div><div class="hint">Click a store row (or pick exactly one store in the Stores filter) to open its detail. Hover a column header for its formula.
+ <div class="card"><h2>Store Health</h2><div class="bar2" id="cbenchBox" style="margin:0 0 10px"></div><div class="hint">Click a store row (or pick exactly one store in the Stores filter) to open its detail. Hover a column header for its formula.
   Net stock after JIT / IST comes from STORE_CATEGORY_DELTA (size_category_meta_delta_offline). Stores without a base stock or a mapped cluster are excluded.</div>
   <div class="scroll" id="healthTbl"></div></div>
  <div id="storeDetail"></div>
@@ -244,10 +248,16 @@ function applyCatMix(){for(let si=0;si<NS;si++)for(let c=0;c<CATS.length;c++){co
  const useS=CBENCH==='sales'&&h.salesCat>0&&h.baseStock>0;   // no sales share recorded -> ideal mix
  h.catMix=useS?h.salesCat:h.idealCat;h.catMixSrc=useS?'sales':'ideal';
  h.base=useS?Math.round(h.baseStock*h.salesCat):o.base;h.catBase=useS?h.base:o.catBase;
- h.fill=h.base?h.stock/h.base:-1;h.fillNow=h.catBase?h.inv/h.catBase:-1;h.fillJit=h.catBase?h.netJit/h.catBase:-1;h.fillIst=h.catBase?h.netIst/h.catBase:-1;
+ h.fill=h.base?h.netIst/h.base:-1;   // fill after JIT + IST: the same basis as every delta / room check
+ h.fillNow=h.catBase?h.inv/h.catBase:-1;h.fillJit=h.catBase?h.netJit/h.catBase:-1;h.fillIst=h.catBase?h.netIst/h.catBase:-1;
  h.idealOpts=useS?(h.base?Math.round(h.base/h.depth):0):o.idealOpts;
  for(const x in h.mixOpt)h.mixOpt[x][0]=useS?Math.round(10*h.base*((h.mix[x]||[0])[0])/h.depth)/10:o.mo[x]}}
-applyCatMix();   // metafield-mix benchmark chosen on the Store Health graph (ideal or weighted sales)
+applyCatMix();
+// Other apparel categories (Jeans, Trousers, Jackets ...; longtail excluded) of a store: delta = base stock x mix (the
+// Category mix toggle: sales by default, ideal optional) - net stock after JIT + IST. Only positive deltas count.
+const OCN=D.otherCatNames||[];
+function otherDelta(si){const bs=S[si][9]||0,out=[];for(const [c,im,sm,net] of (D.otherCats||[])[si]||[]){const mix=(CBENCH==='sales'?sm:im)/10000,d=Math.round(bs*mix-net);
+ if(d>0)out.push([OCN[c],d])}out.sort((a,b)=>b[1]-a[1]);return {total:sum(out.map(x=>x[1])),list:out}}   // metafield-mix benchmark chosen on the Store Health graph (ideal or weighted sales)
 const bandOf=k=>W[K[k][PBASIS==='asp'?46:28]],bandMix=h=>(PBASIS==='asp'?h.bandAsp:h.band)||{};
 // ---- store rules from merchandiser remarks (Saved allocations tab). Kept in the Worker (live) + D.rules (last build fallback).
 //  rule {bc, type, value, sku, cat, text}: type sku = this SKU; design / meta / colour / sleeve / band / fit / collar / material =
@@ -284,7 +294,7 @@ function storeFactors(si,k){
   optGap:h.idealOpts?(h.idealOpts-h.opts)/h.idealOpts:0,fillGap:h.fill<0?0:1-h.fill,freshNeed:1-h.fresh,targetGap:tGap,str:h.str};
 }
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const fillRoom=(si,c,ceil)=>{const h=D.health[si][c];return h&&h.base?Math.floor(h.base*ceil-h.stock):0};
+const fillRoom=(si,c,ceil)=>{const h=D.health[si][c];return h&&h.base?Math.floor(h.base*ceil-h.netIst):0};   // room vs net stock after JIT + IST
 // sizes of a line; on a prepack line the loose units added to complete the set are red (.szx)
 const szHtml=r=>{const ex=r.packType==='PREPACK'&&r.extra||null;return r.split.map((x,i)=>x?(ex&&ex[i]?`<span class="szx">${SZ[i]}:${x}</span>`:SZ[i]+':'+x):'').filter(Boolean).join(' ')};
 const szTxt=a=>a?a.map((x,i)=>x?SZ[i]+':'+x:'').filter(Boolean).join(' '):'';
@@ -413,7 +423,14 @@ function lineValue(f,line,type,g,w,maxStr,k,si){
 //                  the store's colour gap. Family colours skip the demand bar and DOI check but never the budget / WH stock.
 // min units per store per warehouse: a store x WH below the minimum is dropped and the run repeated, so the freed
 // stock goes to other stores (repeat until every store x WH in the file has >= the minimum)
-const INFO={order:()=>['Store order — who gets stock first',`<p>All three use the same scores, stock and rules. They only differ in <b>which store is served next</b>.</p>
+const INFO={share:()=>['Budget share — room for other categories',`<p>A store's fresh room is shared with every apparel category that is short, not only Shirts / T-shirts.</p>
+<p class="mut">Delta = base stock × category mix (${CBENCH==='sales'?'sales mix':'ideal mix'}) − net stock after JIT + IST. Longtail (perfumes, shoes, belts …) is not counted.</p>
+<table class="mini2"><thead><tr><th>Example: room 500</th><th class="n">Shirts</th><th class="n">T-shirts</th><th class="n">Jeans</th><th class="n">Jackets</th><th class="n">This run gets</th></tr></thead><tbody>
+<tr><td>Delta</td><td class="n">200</td><td class="n">100</td><td class="n">150</td><td class="n">50</td><td></td></tr>
+<tr><td><b>Proportional</b></td><td class="n">200</td><td class="n">100</td><td class="n mut">150</td><td class="n mut">50</td><td class="n"><b>300</b> = 500 × 300 ÷ 500</td></tr>
+<tr><td><b>This run only</b></td><td class="n">333</td><td class="n">167</td><td class="n mut">0</td><td class="n mut">0</td><td class="n"><b>500</b></td></tr></tbody></table>
+<p class="mut">When no other category is short both give the same. Manual units / styles per store are used as given.</p>`],
+ order:()=>['Store order — who gets stock first',`<p>All three use the same scores, stock and rules. They only differ in <b>which store is served next</b>.</p>
 <p class="mut">Example: 4 new styles, 12 units each (48 units), 4 stores. A scores best, D lowest. Each store has room for 3 styles.</p>
 <table class="mini2"><thead><tr><th>Order</th><th class="n">A</th><th class="n">B</th><th class="n">C</th><th class="n">D</th><th>In short</th></tr></thead><tbody>
 <tr><td><b>Best fit</b></td><td class="n">3</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td>Each style goes where it scores best. Most expected sales.</td></tr>
@@ -531,7 +548,7 @@ const ALLOC_TIPS={store:'Store name (excluded: no base stock or unmapped cluster
  proj:'Projected rate of sale of THIS SKU at THIS store (units/day), from similar SKUs\' history',p30:'Projected sales in the next 30 days at this store (proj ROS × 30)',
  ev:'How much history backs the projection at this store (hover a value for details)',have:'Units of this SKU at the store now, incl. JIT and in-transit (before allocation)',
  score:'Weighted value of this line: expected sell-through + share of each store gap it closes. Higher = allocated first',
- get fill(){return 'STORE fill rate for this CATEGORY before allocation = category stock incl. JIT ÷ (base stock × '+catMixLbl()+')'},
+ get fill(){return 'STORE fill for this CATEGORY before allocation, after JIT + IST = net stock (inventory + JIT + IST in − ROS 7d × lead − outward − IST given) ÷ (base stock × '+catMixLbl()+')'},
  str:'STORE sell-through for this CATEGORY, last 30 days (not the SKU)',
  mix:'Metafield gap of the STORE for this SKU\'s bucket before allocation: ideal share − actual stock share (pp). Positive = store is short of this bucket',
  col:'Colour gap of the STORE before allocation: cluster sales share of this colour − store stock share (pp). Positive = store is short of this colour',
@@ -963,15 +980,21 @@ function freshBudget(si,catMode,spec){
     cs.forEach((c,i)=>cats[c]=Math.floor(gg[i]));return {total:sum(cats),cats,min,forcedRoom:true,det:det(),why:'forced: sending the category shortfall only ('+short+'); store fill '+fillS+' ≥ '+pct+'%'}}
    return {total:0,cats,min,code:'full',det:det(),why:'store fill '+fillS+' ≥ '+pct+'% target and '+catName+' at or above category base: nothing needed'}};
   lim=c=>hc(c)?Math.max(0,Math.floor(FB*hc(c).catBase-hc(c).netIst)):0}
+ // Budget share: the store room is shared with other apparel categories that are short (proportional to delta);
+ // 'top' gives all of it to the categories of this run. Manual units / styles are taken as given.
+ let other=null;
+ if(total&&(kind==='auto'||kind==='fill')){const od=otherDelta(si),G0=sum(cs.map(gap));
+  for(const c of [0,1])if(!cs.includes(c)&&gap(c)>0){od.list.unshift([cn(c),Math.round(gap(c))]);od.total+=Math.round(gap(c))}   // topwear category not in this run
+  if(od.total>0&&G0>0){const keep=spec.share==='top'?total:Math.floor(total*G0/(G0+od.total));other={...od,full:total,kept:total-keep,top:G0,mode:spec.share||'prop'};total=keep}}
  if(!total)return {total:0,cats,min,code:'zero',why:'0 units / styles set for this store in the Store plan'};
  const g=cs.map(gap),G=sum(g);
- if(G<=0&&!spec.force)return {total,cats,min,code:'noCatDelta',det:det(),why:f0(total)+'u room in the store, but '+(cs.length>1?'both '+catName+' are':catName+' is')+' at or above category base',noCatDelta:true};
+ if(G<=0&&!spec.force)return {total,cats,min,other,code:'noCatDelta',det:det(),why:f0(total)+'u room in the store, but '+(cs.length>1?'both '+catName+' are':catName+' is')+' at or above category base',noCatDelta:true};
  const bw=cs.map(c=>hc(c)?hc(c).catBase:0),share=i=>G>0?g[i]/G:(sum(bw)?bw[i]/sum(bw):1/cs.length);
  if(G<=0)lim=()=>Infinity;                       // forced: the category caps would be 0, so they are lifted
  if(kind==='options'){cs.forEach((c,i)=>{cats[c]=Math.round(total*share(i))*depth(c)});min=Math.round(min*sum(cs.map((c,i)=>share(i)*depth(c))));total=sum(cats)}
  else{cs.forEach((c,i)=>{cats[c]=Math.min(Math.floor(total*share(i)),lim(c))});
   let left=total-sum(cats);for(const c of cs){const add=Math.min(left,lim(c)-cats[c]);if(add>0){cats[c]+=add;left-=add}}}   // spill-over to the other category
- return {total,cats,min,forced:G<=0,det:det(),code:sum(cats)?'':'capped',why:sum(cats)?(G<=0?'forced: '+f0(total)+'u split by category base':''):(cs.length>1?'both '+catName+' are':catName+' is')+' at or above '+pct+'% of category base, so the store room cannot be used'}}
+ return {total,cats,min,other,forced:G<=0,det:det(),code:sum(cats)?'':'capped',why:sum(cats)?(G<=0?'forced: '+f0(total)+'u split by category base':''):(cs.length>1?'both '+catName+' are':catName+' is')+' at or above '+pct+'% of category base, so the store room cannot be used'}}
 
 const HT={store:'Store name',fillS:'STORE fill after JIT + IST, all categories = (inventory + JIT + IST in − ROS 7d × lead time − outward − IST given) ÷ store base stock (STORE_CATEGORY_DELTA)',
  bud:'Fresh units the store can take in an auto run = '+Math.round(D.fresh.fill_budget*100)+'% × base stock − net stock after JIT + IST, split by Shirts / T-shirts delta. 0 ⚠ = room in the store but no Shirts / T-shirts delta (held back unless forced)',
@@ -986,7 +1009,7 @@ const HT={store:'Store name',fillS:'STORE fill after JIT + IST, all categories =
  cach:'MTD achievement = category revenue this month to yesterday ÷ MTD category target. Below 100% = behind'};
 function refresh2(){
  clusterOpts();msSync();
- {const b=document.getElementById('cbenchBox');if(b){b.innerHTML=`<span class="hint">Category mix</span> ${radio('cbench',[['sales','Sales mix','Category base = base stock × the store\'s weighted sales share of the category among apparel categories (50% last 30 days, 30% last 15, 20% last 7; longtail excluded)'],['ideal','Ideal mix','Category base = base stock × GS_SHEET3 ideal category mix']],CBENCH)} <span class="hint">used for category base, fill, options and allocation</span>`;
+ {const b=document.getElementById('cbenchBox');if(b){b.innerHTML=`<span class="mut" style="font-size:12px">Category mix</span> ${radio('cbench',[['sales','Sales mix','Category base = base stock × the store\'s weighted sales share of the category among apparel categories (50% last 30 days, 30% last 15, 20% last 7; longtail excluded)'],['ideal','Ideal mix','Category base = base stock × GS_SHEET3 ideal category mix']],CBENCH)}`;
   wireRadio(b,'cbench',v=>{CBENCH=v;applyCatMix();refresh2();if(CUR!==null)renderPlacement()})}}
 
  const sts=storesFiltered();document.getElementById('fCount').textContent=sts.length+' stores';
@@ -997,10 +1020,11 @@ function refresh2(){
  ${th('Options',HT.opts,'n')}${th('Ideal opts',HT.iopts,'n')}${th('Opt gap',HT.ogap,'n')}${th('L30',HT.l30,'n')}${th('STR',HT.str,'n')}${th('DOI',HT.doi,'n')}${th('Cut %',HT.cut,'n')}
  ${th('Fresh %',HT.fresh,'n')}${th('Aged >120d',HT.aged,'n')}${th('No sale 30d',HT.nos,'n')}${th('Cat target MTD',HT.ctgt,'n')}${th('Cat achieved MTD',HT.cach,'n')}</tr></thead><tbody>${
  sts.map(si=>{const s=S[si],h=combinedHealth(si);if(!h)return'';const catAct=s[11]?h.stock/s[11]:0,sf=storeFill(si),bud=freshBudget(si,'both',null);
+ const otip=b=>b.other?`\nStore room ${f0(b.other.full)}u shared with other short categories (${b.other.mode==='top'?'this run only: all of it kept':'proportional'}): ${b.other.list.map(x=>x[0]+' '+f0(x[1])+'u').join(' · ')}`:'';
  const fc=x=>x<0?'':x>1.1?'bad':x<.85?'warn':'good',behind=h.catTarget?h.catTargetPct<100:false;
  return `<tr class="click" data-si="${si}"><td>${esc(s[1])}</td><td>${esc(s[17])}</td><td>${esc(s[6])}</td><td>${s[5]}</td><td>${s[2]}</td>
  <td class="n ${sf?fc(sf.ist):''}" data-v="${sf?sf.ist:-1}" title="${sf?'now '+pc(sf.now)+' · after JIT '+pc(sf.jit)+' · base '+f0(s[12]):'no STORE_CATEGORY_DELTA row'}">${sf?pc(sf.ist):'–'}</td>
- <td class="n" data-v="${sum(bud.cats)}" title="${esc((bud.why||('Shirts '+bud.cats[0]+' · T-shirts '+bud.cats[1]))+(bud.det?'\n'+bud.det:''))}">${sum(bud.cats)?f0(sum(bud.cats)):bud.noCatDelta?'<span class="warn">0 ⚠</span>':'<span class="mut">0</span>'}</td>
+ <td class="n" data-v="${sum(bud.cats)}" title="${esc((bud.why||('Shirts '+bud.cats[0]+' · T-shirts '+bud.cats[1]))+(bud.det?'\n'+bud.det:'')+otip(bud))}">${sum(bud.cats)?f0(sum(bud.cats)):bud.noCatDelta?'<span class="warn">0 ⚠</span>':'<span class="mut">0</span>'}${bud.other&&bud.other.kept?` <span class="mut" style="font-size:11px">+${f0(bud.other.kept)} other</span>`:''}</td>
  <td class="n">${f0(h.catBase)}</td><td class="n">${f0(h.stock)}</td>
  <td class="n ${fc(h.fillNow)}" data-v="${h.fillNow}">${pc(h.fillNow)}</td><td class="n ${fc(h.fillJit)}" data-v="${h.fillJit}">${pc(h.fillJit)}</td><td class="n ${fc(h.fillIst)}" data-v="${h.fillIst}">${pc(h.fillIst)}</td>
  <td class="n" data-v="${catAct-h.catMix}" title="Ideal mix (GS_SHEET3) ${pc(h.idealCat)} · sales mix (weighted, apparel only) ${pc(h.salesCat)}${h.catMixSrc==='ideal'&&CBENCH==='sales'?' · no sales share recorded, ideal used':''}">${pc(catAct)} / ${pc(h.catMix)}</td>
@@ -1034,7 +1058,8 @@ function storeDetail(si){
    <div title="${esc(HT.fNow)} (store level)"><b>${sf?pc(sf.now):'–'}</b><span>fill now (${f0(s[13])} units)</span></div>
    <div title="${esc(HT.fJit)} (store level)"><b>${sf?pc(sf.jit):'–'}</b><span>fill after JIT (${f0(s[14])})</span></div>
    <div title="${esc(HT.fillS)}"><b>${sf?pc(sf.ist):'–'}</b><span>fill after JIT + IST (${f0(s[15])})</span></div>
-   <div title="${esc(HT.bud)}"><b class="${bud.noCatDelta?'warn':''}">${f0(sum(bud.cats))}${bud.noCatDelta?' ⚠':''}</b><span>fresh budget${sum(bud.cats)?' · Shirts '+bud.cats[0]+' · T-shirts '+bud.cats[1]:' · '+esc(bud.why)}</span></div></div>`;
+   <div title="${esc(HT.bud)}"><b class="${bud.noCatDelta?'warn':''}">${f0(sum(bud.cats))}${bud.noCatDelta?' ⚠':''}</b><span>fresh budget${sum(bud.cats)?' · Shirts '+bud.cats[0]+' · T-shirts '+bud.cats[1]:' · '+esc(bud.why)}</span></div>
+   ${(()=>{const od=otherDelta(si);return od.total?`<div title="${esc('Other apparel categories short after JIT + IST (base stock × '+catMixLbl()+' − net stock):\n'+od.list.map(x=>x[0]+' '+f0(x[1])+'u').join('\n'))}"><b>${f0(od.total)}</b><span>other categories short · ${esc(od.list.slice(0,2).map(x=>x[0][0]+x[0].slice(1).toLowerCase()).join(', '))}${od.list.length>2?' …':''}</span></div>`:''})()}</div>`;
  if(!hh){el.innerHTML=h+`<div class="mut" style="margin-top:10px">No ${CATS[c]} health row for this store.</div></div>`;wireDetail();return}
  const sk=storeStock[si].filter(r=>K[r[1]][1]===c&&skuOk(r[1]));
  const cut=sk.filter(r=>r[6]).sort((p,q)=>q[4]-p[4]).slice(0,15),aged=sk.filter(r=>r[5]>120&&r[3]===0).sort((p,q)=>q[2]-p[2]).slice(0,15),top=sk.slice().sort((p,q)=>q[4]-p[4]).slice(0,10);
@@ -1110,7 +1135,7 @@ wInputs();wExplain();document.getElementById('wReset').onclick=e=>{e.preventDefa
 document.getElementById('aCover').value=D.alloc.days_cover;
 const cfgNow=()=>({cover:+document.getElementById('aCover').value||D.alloc.days_cover,fill:D.alloc.fill_ceiling,fillHot:D.alloc.fill_ceiling_hot||D.alloc.fill_ceiling});
 document.getElementById('aCover').onchange=()=>{if(CUR!==null)renderPlacement()};
-const R={scope:'filtered',store:'',clusters:new Set(),units:'auto',mkind:'units',min:'',max:120,fill:110,cat:'both',force:false,forceRoom:false,
+const R={scope:'filtered',store:'',clusters:new Set(),units:'auto',mkind:'units',min:'',max:120,fill:110,cat:'both',share:'prop',force:false,forceRoom:false,
  per:'same',order:'best',planOpen:false};
 // Store plan (fresh run): per-store units / styles and depth overrides, and a store priority order (drag to change)
 const PLAN=new Map();let PRIO=null;                // PLAN: si -> {u: units or styles, d: depth}; PRIO: custom order of si (null = default)
@@ -1133,7 +1158,7 @@ const storeDelta=si=>sum([0,1].map(c=>{const h=D.health[si][c];return h?Math.max
 function prioDefault(sts){const rk=f=>{const o=[...sts].sort((a,b)=>f(b)-f(a)),m=new Map();o.forEach((si,i)=>m.set(si,i));return m};
  const a=rk(si=>S[si][12]||S[si][9]||0),b=rk(storeStr),c=rk(storeDelta);return [...sts].sort((x,y)=>(a.get(x)+b.get(x)+c.get(x))-(a.get(y)+b.get(y)+c.get(y))||S[x][1].localeCompare(S[y][1]))}
 function prioOrder(sts){const set=new Set(sts),base=prioDefault(sts);if(!PRIO)return base;const o=PRIO.filter(si=>set.has(si));base.forEach(si=>{if(!o.includes(si))o.push(si)});return o}
-const budgetSpec=()=>R.units==='auto'?{kind:'auto',force:R.force,forceRoom:R.forceRoom}:{kind:R.mkind,min:R.min,max:R.max,fill:R.fill,force:R.force,forceRoom:R.forceRoom};
+const budgetSpec=()=>R.units==='auto'?{kind:'auto',share:R.share,force:R.force,forceRoom:R.forceRoom}:{kind:R.mkind,min:R.min,max:R.max,fill:R.fill,share:R.share,force:R.force,forceRoom:R.forceRoom};
 const perStore=()=>R.units==='manual'&&R.mkind!=='fill'&&R.per==='store';
 // spec for one store: per-store units / styles and depth override the same-for-all values
 function storeSpec(si,spec){const p=PLAN.get(si),o={...spec};if(perStore()&&p&&p.u!==''&&p.u!=null)o.max=p.u;const d=planDepth(si);if(d)o.depth=d;return o}
@@ -1152,10 +1177,11 @@ function runUI(){
   :'<span class="hint">split by category delta, see the Fresh budget column</span>';
  if(R.units==='manual'&&R.mkind!=='fill')document.getElementById('rUnitsSel').insertAdjacentHTML('beforeend',`<div style="margin-top:6px">${radio('rper',[['same','Same for all','Every store gets up to the same number'],['store','Per store','Set each store\'s own number in the Store plan below']],R.per)}</div>`);
  document.getElementById('rOrder').innerHTML=`<span class="mut" style="font-size:12px">Store order</span>${ibtn('order')}<br>${radio('rorder',[['best','Best fit'],['even','Even spread'],['prio','Priority']],R.order)}`;
- document.getElementById('rCat').innerHTML=radio('rcat',[['both','Both','Split between Shirts and T-shirts by category gap (category base − net stock after IST)'],['0','Shirts','Only Shirts'],['1','T-shirts','Only T-shirts']],R.cat);
+ document.getElementById('rCat').innerHTML=radio('rcat',[['both','Both','Split between Shirts and T-shirts by category gap (category base − net stock after IST)'],['0','Shirts','Only Shirts'],['1','T-shirts','Only T-shirts']],R.cat)
+  +`<div style="margin-top:6px"><span class="mut" style="font-size:12px">Budget share</span>${ibtn('share')}<br>${radio('rshare',[['prop','Proportional','Other apparel categories that are short (Jeans, Trousers, Jackets …) keep their share of the store room: this run gets room × its delta ÷ the delta of all short categories'],['top','This run only','All the store room goes to the categories of this run']],R.share)}</div>`;
  const root=document.getElementById('t-alloc');
  wireRadio(root,'rscope',v=>{R.scope=v;runUI()});wireRadio(root,'rper',v=>{R.per=v;if(v==='store')R.planOpen=true;runUI()});
- wireRadio(root,'rorder',v=>{R.order=v;if(v==='prio')R.planOpen=true;runUI()});wireRadio(root,'runits',v=>{R.units=v;runUI()});wireRadio(root,'rcat',v=>{R.cat=v;renderRF()});
+ wireRadio(root,'rorder',v=>{R.order=v;if(v==='prio')R.planOpen=true;runUI()});wireRadio(root,'runits',v=>{R.units=v;runUI()});wireRadio(root,'rcat',v=>{R.cat=v;renderRF()});wireRadio(root,'rshare',v=>{R.share=v;renderRF()});
  const st=document.getElementById('rStore');if(st)st.oninput=st.onchange=()=>{const v=st.value.trim().toUpperCase(),i=S.findIndex(s=>s[1].toUpperCase()===v);R.store=i<0?'':String(i);st.style.borderColor=i<0&&v?'#f59e0b':'';renderPlan();runPreview()};
  const cl=document.getElementById('rClus');if(cl){const addC=()=>{const v=cl.value.trim().toUpperCase(),hit=uniq(6).find(x=>x.toUpperCase()===v);if(hit){R.clusters.add(hit);runUI();document.getElementById('rClus').focus()}else if(v)cl.style.borderColor='#f59e0b'};
   cl.addEventListener('change',addC);cl.addEventListener('keydown',e=>{if(e.key==='Enter')addC()});
@@ -1204,6 +1230,7 @@ function wirePlan(el){const t=el.querySelector('#rPlanTog');if(t)t.onclick=e=>{e
   tr.addEventListener('drop',e=>{e.preventDefault();const from=+(e.dataTransfer&&e.dataTransfer.getData('text/plain'));if(!isNaN(from)&&from!==si)move(from,i())})})}
 function scopeStores(){if(R.scope==='store')return R.store===''?[]:[+R.store];
  if(R.scope==='cluster'){const out=[];for(let si=0;si<NS;si++)if(R.clusters.has(S[si][6]))out.push(si);return out}return storesFiltered()}
+const shortName=n=>String(n||'').replace(/^SNITCH\s*-\s*[A-Z]+\s*-\s*/i,'');   // 'SNITCH - FOCO - MBH' -> 'MBH'
 const runCats=()=>(R.cat==='both'?[0,1]:[+R.cat]).map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts').join(' / ');
 function budgets(sts){const m=new Map(),per=[],spec=budgetSpec();for(const si of sts){const b=freshBudget(si,R.cat,storeSpec(si,spec));per.push([si,b]);
  if(b.cats[0])m.set(si*2,b.cats[0]);if(b.cats[1])m.set(si*2+1,b.cats[1])}return {m,per}}
@@ -1267,15 +1294,16 @@ function runPreview(){const el=document.getElementById('aPreview');if(!el)return
  // held-back stores, two cases, each with its own Force / Undo
  const all=budgets(sts).per,box=document.getElementById('aAlert');
  const A=all.filter(x=>R.force?x[1].forced&&sum(x[1].cats):x[1].noCatDelta),B=all.filter(x=>R.forceRoom?x[1].forcedRoom:x[1].noRoom);
- const list=xs=>`<details style="display:inline"><summary class="mut" style="display:inline;cursor:pointer">show stores</summary><ul class="hint" style="margin:4px 0 0 16px;padding:0">${xs.map(([si,b])=>`<li><b>${esc(S[si][1])}</b>: ${esc(b.why)}${b.det?` <span class="mut">(${esc(b.det)})</span>`:''}</li>`).join('')}</ul></details>`;
+ const chip=([si,b])=>`<span class="chip" title="${esc(b.why+(b.det?'\n'+b.det:''))}">${esc(shortName(S[si][1]))}</span>`;   // hover: that store's fill and shortfall
+ const list=xs=>`<div class="recent" style="margin-top:4px">${xs.slice(0,6).map(chip).join('')}${xs.length>6?`<details style="display:inline"><summary class="mut" style="display:inline;cursor:pointer">+${xs.length-6} more</summary> ${xs.slice(6).map(chip).join('')}</details>`:''}</div>`;
  const cs=R.cat==='both'?[0,1]:[+R.cat],catName=cs.map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts').join(' / '),are=cs.length>1?'are':'is',
   tgt=(R.units==='manual'&&R.mkind==='fill'?R.fill:Math.round(D.fresh.fill_budget*100))+'%';
  const card=(xs,on,id,head,body,forceTxt)=>!xs.length?'':on
-  ?`<div class="alertbox ok"><b>Force allocate is ON</b> for ${xs.length} store(s): ${head}. ${list(xs)} <button class="b" id="${id}Undo">Undo (hold them back)</button></div>`
-  :`<div class="alertbox" id="${id}Box"><b>⚠ ${xs.length} store(s): ${head}</b> — ${body}, so they are <b>not allocated</b>. ${list(xs)}
+  ?`<div class="alertbox ok"><b>Force allocate is ON</b> for ${xs.length} store${xs.length>1?'s':''}: ${head} <button class="b" id="${id}Undo">Undo (hold them back)</button>${list(xs)}</div>`
+  :`<div class="alertbox" id="${id}Box"><b title="${esc(body)}">⚠ ${xs.length} store${xs.length>1?'s':''}: ${head}</b> <span class="mut">· not allocated</span>${list(xs)}
    <div style="margin-top:6px"><button class="b" id="${id}Ok">OK, keep them out</button> <button class="b p" id="${id}Force">${forceTxt}</button></div></div>`;
  const shortIn=[0,1].filter(c=>cs.includes(c)&&B.some(([si])=>{const h=D.health[si][c];return h&&h.catBase-h.netIst>0})).map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts'),shortTxt=shortIn.join(' and / or ')||catName;
- const info=(code,head,body)=>{const xs=all.filter(x=>x[1].code===code);return xs.length?`<div class="hint" style="margin-top:6px"><b>${xs.length} store(s): ${head}</b> — ${body}. ${list(xs)}</div>`:''};   // not held back by a choice: info only, no Force
+ const info=(code,head,body)=>{const xs=all.filter(x=>x[1].code===code);return xs.length?`<div class="hint" style="margin-top:6px"><b title="${esc(body)}">${xs.length} store${xs.length>1?'s':''}: ${head}</b>${list(xs)}</div>`:''};   // not held back by a choice: info only, no Force
  box.innerHTML=card(A,R.force,'aA',`store has fresh room, but ${catName} ${are} already at or above category base`,`the store is below the ${tgt} fill target after JIT + IST, but no ${catName} shortfall exists`,cs.length>1?'Force allocate (split the room by category base)':`Force allocate (send the room as ${catName})`)
   +card(B,R.forceRoom,'aB',`short in ${shortTxt}, but the store has no fresh room`,`the store is already at or above the ${tgt} fill target after JIT + IST (all categories); each store below shows which category is short and by how much`,`Force allocate (send only the ${shortTxt} shortfall)`)
   +info('full',`full, nothing needed`,`store at or above the ${tgt} fill target and ${catName} ${are} at or above category base after JIT + IST`)
@@ -1286,7 +1314,7 @@ function runPreview(){const el=document.getElementById('aPreview');if(!el)return
  const on=(id,fn)=>{const e=document.getElementById(id);if(e)e.onclick=fn};
  on('aAForce',()=>{R.force=true;reRun()});on('aAUndo',()=>{R.force=false;reRun()});on('aAOk',()=>{document.getElementById('aABox').outerHTML='<div class="hint">Kept out: '+A.length+' store(s) with fresh room but no '+catName+' shortfall.</div>'});
  on('aBForce',()=>{R.forceRoom=true;reRun()});on('aBUndo',()=>{R.forceRoom=false;reRun()});on('aBOk',()=>{document.getElementById('aBBox').outerHTML='<div class="hint">Kept out: '+B.length+' store(s) short in '+catName+' but with no fresh room.</div>'})}
-let LAST=[],LASTPER=[],RAN=false;
+let LAST=[],LASTPER=[],RAN=false,LASTSUM=null;
 document.getElementById('aRun').onclick=()=>{
  const t0=performance.now(),sts=scopeStores(),{m,per}=budgets(sts),exh=false,
   use=exh?sts:per.filter(x=>sum(x[1].cats)>0).map(x=>x[0]),ks=poolSkus();
@@ -1294,6 +1322,50 @@ document.getElementById('aRun').onclick=()=>{
  if(out.length){const ag=k=>{const d=daysSince(K[k][29]);return d<0?1e4:d};out.sort((p,q)=>ag(p.k)-ag(q.k))}   // newest WH inward first
  LAST=out;LASTPER=per;RAN=true;renderAlloc(out,ks,sts,per,performance.now()-t0);document.getElementById('aCsv').disabled=!out.length;document.getElementById('aSave').disabled=!out.length;
 };
+// ---- Allocation summary (run result + saved allocations): mix of what was sent, and how much each store's gaps closed.
+// Gap = benchmark share − stock share (pp), stock share after = (share × stock + units added) ÷ (stock + units of the category).
+function summaryData(out,per){
+ const add=(o,k,u)=>{if(k!=null&&k!=='')o[k]=(o[k]||0)+u},T={units:0,pp:0,packs:0},fac={},meta={},col={},band={},ev=[0,0,0,0],size=Array(10).fill(0);
+ const FS=facSplit(out);out.forEach((r,i)=>{T.units+=r.units;if(r.packType==='PREPACK'){T.pp+=r.units;T.packs+=r.packs||0}
+  FS[i].forEach(e=>add(fac,e.fac,e.units));add(meta,W[K[r.k][27]]||'–',r.units);add(col,W[K[r.k][10]]||'–',r.units);add(band,bandOf(r.k)||'–',r.units);
+  ev[r.f.ev||0]+=r.units;r.split.forEach((u,z)=>size[z]+=u||0)});
+ const by=new Map();out.forEach(r=>{const key=r.si*2+K[r.k][1];if(!by.has(key))by.set(key,[]);by.get(key).push(r)});
+ const st=new Map();
+ for(const [key,rs] of by){const si=key>>1,c=key&1,h=D.health[si][c];if(!h)continue;const U=sum(rs.map(r=>r.units)),St=Math.max(h.stock,0);
+  const o=st.get(si)||{bc:S[si][0],units:0,net:0,base:0,gaps:[]};o.units+=U;o.net+=h.netIst;o.base+=h.catBase;st.set(si,o);
+  const dim=(name,bench,act,keyOf)=>{const ad={};rs.forEach(r=>{const x=keyOf(r);if(x!=null)ad[x]=(ad[x]||0)+r.units});
+   for(const x in ad){const b=bench(x),a=act(x);if(b==null)continue;const before=b-a,after=b-(a*St+ad[x])/(St+U);if(before>0&&before-Math.abs(after)>0.0005)o.gaps.push([name,x,+(before*100).toFixed(1),+(after*100).toFixed(1),ad[x]])}};
+  const bm=bandMix(h);
+  dim('Meta',x=>h.mix[x]?mixB(h.mix[x]):null,x=>(h.mix[x]||[0,0])[1],r=>W[K[r.k][27]]);
+  dim('Colour',x=>h.col[x]?h.col[x][0]:null,x=>(h.col[x]||[0,0])[1],r=>{const cl=W[K[r.k][10]];return (D.palette[CATS[c]]||[]).includes(cl)?cl:'Other'});
+  dim('Price',x=>bm[x]?bm[x][0]:null,x=>(bm[x]||[0,0])[1],r=>bandOf(r.k));
+  dim('Sleeve',x=>(h.sleeve||{})[x]?h.sleeve[x][0]:null,x=>((h.sleeve||{})[x]||[0,0])[1],r=>W[K[r.k][47]]||'Unknown');
+  {const ad=Array(10).fill(0);rs.forEach(r=>r.split.forEach((u,z)=>ad[z]+=u||0));const Ut=sum(ad);   // size: share of size units
+   ad.forEach((u,z)=>{if(!u)return;const b=h.size[0][z],a=h.size[1][z],before=b-a,after=b-(a*St+u)/(St+Ut);if(before>0&&before-Math.abs(after)>0.0005)o.gaps.push(['Size',SZ[z],+(before*100).toFixed(1),+(after*100).toFixed(1),u])})}}
+ const stores=[...st.values()].map(o=>({bc:o.bc,units:o.units,fill:[o.base?+(o.net/o.base).toFixed(3):-1,o.base?+((o.net+o.units)/o.base).toFixed(3):-1],
+  gaps:o.gaps.sort((p,q)=>(q[2]-Math.abs(q[3]))-(p[2]-Math.abs(p[3]))).slice(0,4)})).sort((p,q)=>q.units-p.units);
+ const other=per?sum(per.map(x=>x[1].other?x[1].other.kept:0)):0;
+ return {v:1,units:T.units,lines:out.length,styles:new Set(out.map(r=>famOf(r.k))).size,skus:new Set(out.map(r=>r.k)).size,stores:st.size,
+  pp:T.pp,packs:T.packs,other,fac,meta,col,band,ev,size,storeRows:stores}}
+const SI_OF=new Map(S.map((s,i)=>[s[0],i]));
+function hbars(obj,label,tot,keys,max=8,tip=''){const ks=(keys||Object.keys(obj).sort((p,q)=>obj[q]-obj[p])).filter(x=>obj[x]>0),top=ks.slice(0,max),rest=sum(ks.slice(max).map(x=>obj[x]));
+ const rows=rest?[...top.map(x=>[x,obj[x]]),['Other '+(ks.length-max),rest]]:top.map(x=>[x,obj[x]]),mx=Math.max(1,...rows.map(x=>x[1]));if(!rows.length)return '';
+ return `<div><h3 title="${esc(tip)}">${label}</h3>${rows.map(([x,u])=>`<div class="bar" title="${esc(x)}: ${f0(u)} units (${pc(u/(tot||1))})"><span class="l">${esc(x)}</span><span class="t"><span class="a" style="width:${u/mx*100}%"></span></span><span class="d">${f0(u)} <span class="mut">${Math.round(100*u/(tot||1))}%</span></span></div>`).join('')}</div>`}
+function summaryHtml(d,open){if(!d||!d.units)return '';const u=d.units,szk=SZ.filter((z,i)=>d.size[i]>0),szo=Object.fromEntries(SZ.map((z,i)=>[z,d.size[i]]));
+ const evo=Object.fromEntries(EVTXT.map((t,i)=>[t,d.ev[i]]));
+ return `<details style="margin-top:8px"${open?' open':''}><summary class="mut" style="cursor:pointer">Allocation summary</summary>
+ <div class="kpi" style="margin-top:6px"><div><b>${f0(u)}</b><span>units · ${f0(d.lines)} lines</span></div><div><b>${f0(d.styles)}</b><span>styles · ${f0(d.skus)} SKUs</span></div>
+ <div><b>${f0(d.stores)}</b><span>stores</span></div><div title="Prepack units ÷ all units"><b>${pc(d.pp/u)}</b><span>prepack units · ${f0(d.packs)} packs</span></div>
+ ${d.other?`<div title="Store room left for other apparel categories that are short (Budget share: Proportional)"><b>${f0(d.other)}</b><span>kept for other categories</span></div>`:''}</div>
+ <div class="sgrid">${hbars(d.fac,'Facility',u)}${hbars(szo,'Sizes',u,szk,10)}${hbars(d.meta,'Meta',u)}${hbars(d.col,'Colour',u)}${hbars(d.band,'Price band',u,(D.bands||[]).filter(b=>d.band[b]),10)}
+ ${hbars(evo,'Evidence',u,EVTXT,4,'How much sales history backs the demand projection of the lines')}</div></details>
+ <details style="margin-top:8px"><summary class="mut" style="cursor:pointer">Gap closer by store (${d.storeRows.length})</summary><div class="scroll" style="max-height:360px"><table class="mini2"><thead><tr>
+ <th>Store</th><th class="n">Units</th><th title="Category fill after JIT + IST, before → after this allocation (bar = after, line = 100%)">Fill before → after</th><th title="Biggest gaps this allocation closed at the store: gap before → after (pp). Gap = benchmark share − stock share">Gaps closed (pp)</th></tr></thead><tbody>
+ ${d.storeRows.map(o=>{const si=SI_OF.get(o.bc),nm=si!=null?S[si][1]:o.bc,[b,a]=o.fill;
+  return `<tr><td title="${esc(nm)}">${esc(shortName(nm))}</td><td class="n">${f0(o.units)}</td>
+  <td>${b<0?'–':`<span class="fillbar"><i style="width:${Math.min(100,a/1.5*100)}%"></i><b style="left:${100/1.5}%"></b></span>${pc(b)} → <b>${pc(a)}</b>`}</td>
+  <td><div class="chips">${o.gaps.map(g=>`<span class="chip" title="${esc(g[0]+' '+g[1]+': short '+g[2]+'pp → '+(g[3]>=0?'short '+g[3]:'over '+(-g[3]))+'pp with '+f0(g[4])+' units')}">${esc(g[1])} <span class="good">−${(g[2]-Math.abs(g[3])).toFixed(1)}</span></span>`).join('')||'<span class="mut">–</span>'}</div></td></tr>`}).join('')}
+ </tbody></table></div></details>`}
 function renderAlloc(out,ks,sts,per,ms){
  const units=sum(out.map(r=>r.units)),n=sum(out.filter(r=>!r.z).map(r=>r.units)),bud=sum(per.map(x=>sum(x[1].cats)));
  const used={};out.forEach(r=>{const key=r.si*2+K[r.k][1];used[key]=(used[key]||0)+r.units});
@@ -1319,7 +1391,8 @@ function renderAlloc(out,ks,sts,per,ms){
  <details style="margin-top:8px"><summary class="mut" style="cursor:pointer">Budget per store (${per.length})</summary><div class="scroll" style="max-height:320px"><table class="mini2"><thead><tr><th>Store</th><th>Cluster</th>
   <th class="n" title="Store base stock (STORE_CATEGORY_DELTA)">Base</th><th class="n" title="${esc(HT.fillS)}">Fill after IST</th><th class="n">Budget</th><th class="n">Shirts budget → used</th><th class="n">T-shirts budget → used</th><th>Note</th></tr></thead><tbody>${
   per.map(([si,b])=>{const sf=storeFill(si),u=(used[si*2]||0)+(used[si*2+1]||0),lowMin=b.min&&sum(b.cats)&&u<b.min;return `<tr${lowMin?' class="warn"':''}><td>${esc(S[si][1])}</td><td>${esc(S[si][6])}</td><td class="n">${f0(S[si][12])}</td><td class="n">${sf?pc(sf.ist):'–'}</td><td class="n">${f0(b.total)}</td>
-  <td class="n">${b.cats[0]} → ${used[si*2]||0}</td><td class="n">${b.cats[1]} → ${used[si*2+1]||0}</td><td class="mut">${esc((b.why||'')+(lowMin?' below min '+b.min+'u':''))}</td></tr>`}).join('')}</tbody></table></div></details>`;
+  <td class="n">${b.cats[0]} → ${used[si*2]||0}</td><td class="n">${b.cats[1]} → ${used[si*2+1]||0}</td><td class="mut" title="${esc(b.other?'Other categories short: '+b.other.list.map(x=>x[0]+' '+x[1]+'u').join(', '):'')}">${esc((b.why||'')+(lowMin?' below min '+b.min+'u':'')+(b.other&&b.other.kept?(b.why?' · ':'')+f0(b.other.kept)+'u kept for other categories':''))}</td></tr>`}).join('')}</tbody></table></div></details>
+ ${summaryHtml(LASTSUM=summaryData(out,per),true)}`;
  const el=document.getElementById('allocTbl');
  el.innerHTML=(out.length>2000?'<div class="hint">Showing the top 2,000 of '+f0(out.length)+' lines (the CSV has all of them).</div>':'')+(out.length?allocTable(out,2000):'');sortable(el);wireAllocFilters(el);
 }
@@ -1460,7 +1533,7 @@ async function doSave(){const d=document.getElementById('saveDlg'),msg=d.querySe
  if(SAVED.some(x=>x.meta.name===name)){let i=2;while(SAVED.some(x=>x.meta.name===name+'_'+i))i++;name+='_'+i}
  const pocs=[...new Set(out.map(r=>String(S[r.si][17]||'').toUpperCase()))];
  const body={meta:{name,date:istDate(),poc:pocs.length===1?pocs[0]:'MULTI',stores:new Set(out.map(r=>r.si)).size,skus:new Set(out.map(r=>r.k)).size,
-  units:sum(out.map(r=>r.units)),by,src:SAVE_SRC},cfg:{built:D.built||'',catMix:CBENCH,weights:weights(),cover:D.alloc.days_cover},lines:freezeLines(out),csv:allocCsv(out),res:blockOf(out,SAVE_SRC)};
+  units:sum(out.map(r=>r.units)),by,src:SAVE_SRC},cfg:{built:D.built||'',catMix:CBENCH,share:R.share,sum:summaryData(out,out===LAST?LASTPER:null),weights:weights(),cover:D.alloc.days_cover},lines:freezeLines(out),csv:allocCsv(out),res:blockOf(out,SAVE_SRC)};
  msg.textContent='Saving…';
  try{const r=await api('allocs',{method:'POST',body:JSON.stringify(body)});SAVED=SAVED.filter(x=>x.id!==r.id);SAVED.unshift({id:r.id,meta:r.meta,exp:r.exp});
   CACHE.set(r.id,{meta:r.meta,cfg:body.cfg,lines:body.lines,csv:body.csv});msg.textContent='';closeSave();renderSaved();
@@ -1613,7 +1686,8 @@ async function openSaved(id){SEL=id.split('~')[0];renderSaved();const el=documen
  el.innerHTML=`<div class="card"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">${esc(a.meta.name)}</h2>
   <span class="mut">${esc(a.meta.date)} · ${esc(a.meta.by||'')} · sales to ${esc(P.asOf||'–')} (${P.days} day${P.days===1?'':'s'})</span>
   <span><button class="b" onclick="redownload('${id.split('~')[0]}')">Download</button> <button class="b" onclick="SEL=null;renderSaved();document.getElementById('savedDetail').innerHTML=''">Close</button></span></div>${a.soHead||''}
-  ${trackCard(a,id,P)}<div id="perfBox"${P.tracked&&!(perfOk(id)&&P.lines.some(l=>l.measured))?' style="display:none"':''}>
+  <div style="margin:8px 0 4px">${radio('svtab',[['perf','Performance','Order tracking and sales vs projection'],['sum','Summary','What was sent (facility, sizes, meta, colour, price, evidence) and the gaps it closed per store'],['more','Breakdown','By SKU, by evidence, lines below / above projection'],['lines','Lines & remarks','Every line; add a remark to make a store rule']],SV_TAB)}</div>
+  <div data-sv="perf">${trackCard(a,id,P)}<div id="perfBox"${P.tracked&&!(perfOk(id)&&P.lines.some(l=>l.measured))?' style="display:none"':''}>
   ${tooNew?'<div class="hint" style="margin-top:6px">Saved today: sales are counted from the next refresh (every 2 hours, data up to yesterday).</div>':noPerf?'<div class="hint" style="margin-top:6px">No offline sales of these SKUs at these stores since the allocation date (as of the last refresh).</div>':''}
   <div class="kpi" style="margin-top:10px"><div><b>${f0(sent)}</b><span>units sent</span></div><div><b>${f0(sold)}</b><span>${P.tracked?'sold since inward':'sold since '+esc(a.meta.date)}</span></div>
   ${(()=>{const M=P.tracked?L.filter(l=>l.measured):L,op=sum(M.map(l=>l.units+(l.have||0)));return `<div title="STR = units sold ÷ inventory at the start of the period (units sent + what the store already had)${P.tracked?', lines measured from their inward date':''}"><b>${op?pc(sum(M.map(l=>l.sold))/op):'–'}</b><span>STR</span></div>`})()}
@@ -1625,14 +1699,25 @@ async function openSaved(id){SEL=id.split('~')[0];renderSaved();const el=documen
   <div class="hint" style="margin-top:6px">${P.tracked?`Sold = offline sales of the SKU at the store from the day it was <b>inwarded</b> (B2B) to yesterday; projected = the engine's rate for those same days. ${P.lines.filter(l=>l.measured).length} of ${P.lines.length} lines are inwarded and measured, the rest start when inwarded.`:'Sold = offline sales of the SKU at the store from the allocation date to yesterday.'} Replen lines also sell stock the store already had.${P.tracked?'':' Stock takes a few days to reach the store, so the first days usually trail the projection.'}</div>
   <div class="row" style="margin-top:6px"><div class="grow"><h3>Projected vs actual, day by day</h3>${cumChart(P,a)}</div>
    <div class="grow"><h3>By store <span class="mut" style="text-transform:none">(bar = sold, | = projected)</span></h3>${storeBars(agg(L,l=>l.store).sort((p,q)=>q.units-p.units).slice(0,15))}</div></div>
+  </div></div><div data-sv="more"><div${P.tracked&&!(perfOk(id)&&P.lines.some(l=>l.measured))?' style="display:none"':''}>
   ${over.length||beat.length?`<div class="row">${over.length?`<div class="grow"><h3>Below projection <span class="mut" style="text-transform:none">(14+ days, under half)</span></h3>${over.slice(0,8).map(l=>`<div>${esc(l.store)} · <b>${esc(l.sku)}</b> <span class="mut">sold ${f0(l.sold)} vs ${f1(l.proj)} projected</span></div>`).join('')}</div>`:''}
    ${beat.length?`<div class="grow"><h3>Beating projection <span class="mut" style="text-transform:none">(1.5×+)</span></h3>${beat.slice(0,8).map(l=>`<div>${esc(l.store)} · <b>${esc(l.sku)}</b> <span class="mut">sold ${f0(l.sold)} vs ${f1(l.proj)} projected</span></div>`).join('')}</div>`:''}</div>`:''}
   <div class="row"><div class="grow"><h3>By SKU</h3>${aggTable(agg(L,l=>l.sku).sort((p,q)=>q.units-p.units),'SKU')}</div>
    <div class="grow"><h3>By evidence <span class="mut" style="text-transform:none">(where the projection is weakest)</span></h3>${aggTable(agg(L,l=>EVN[l.ev]||'–').sort((p,q)=>q.units-p.units),'Evidence')}</div></div>
-  </div>
-  <h3>Lines &amp; remarks <span class="mut" style="text-transform:none">— a remark becomes a store rule the engine follows next time</span></h3>
-  <div class="scroll" id="savedLines" style="max-height:460px">${linesTable(L,id)}</div></div>`;
- sortable(document.getElementById('savedLines'));wireAllocFilters(document.getElementById('savedLines'))}
+  </div>${P.tracked&&!(perfOk(id)&&P.lines.some(l=>l.measured))?'<div class="hint" style="margin-top:6px">Shown once the allocation is matched to B2B orders and inwarded.</div>':''}</div>
+  <div data-sv="sum">${savedSummary(a)}</div>
+  <div data-sv="lines"><div class="hint" style="margin:6px 0">A remark becomes a store rule the engine follows next time.</div>
+  <div class="scroll" id="savedLines" style="max-height:460px">${linesTable(L,id)}</div></div></div>`;
+ sortable(document.getElementById('savedLines'));wireAllocFilters(document.getElementById('savedLines'));
+ const show=()=>el.querySelectorAll('[data-sv]').forEach(d=>d.style.display=d.dataset.sv===SV_TAB?'':'none');show();wireRadio(el,'svtab',v=>{SV_TAB=v;show()})}
+let SV_TAB='perf';
+// Summary tab: saved with the allocation (cfg.sum); older saves get the mix rebuilt from their lines (no gap closer)
+function savedSummary(a){let d=a.cfg&&a.cfg.sum;
+ if(!d){const L=a.lines||[],o=k=>{const m={};L.forEach(l=>{const x=l[k]||'–';m[x]=(m[x]||0)+l.units});return m},size=Array(10).fill(0),ev=[0,0,0,0];
+  L.forEach(l=>{(l.sizes||[]).forEach((u,z)=>size[z]+=u||0);ev[l.ev||0]+=l.units});const pp=L.filter(l=>l.pack==='PREPACK');
+  d={units:sum(L.map(l=>l.units)),lines:L.length,styles:new Set(L.map(l=>String(l.sku).split('-')[0])).size,skus:new Set(L.map(l=>l.sku)).size,stores:new Set(L.map(l=>l.bc)).size,
+   pp:sum(pp.map(l=>l.units)),packs:sum(pp.map(l=>(l.codes||[]).length)),other:0,fac:{},meta:o('meta'),col:o('colour'),band:o('band'),ev,size,storeRows:[]}}
+ const h=summaryHtml(d,true);return h?h+(d.storeRows.length?'':'<div class="hint" style="margin-top:6px">Saved before the gap closer existed: store gaps were not recorded.</div>'):'<div class="mut">No lines.</div>'}
 function linesTable(L,id){return `<table class="mini2"><thead><tr><th>Store</th><th>SKU</th><th>Category</th><th>Type</th>${trackOn()?'<th title="B2B status of this line (lowest stage of its size / pack rows)">Status</th><th title="Inward date at the store; sales are counted from this day">Inwarded</th>':''}<th>Design / meta</th><th>Colour</th><th>Sleeve</th><th class="n">Sent</th><th class="n">Sold</th><th class="n">Projected</th><th class="n">Actual vs proj.</th><th>Evidence</th><th>Remarks / rules</th></tr></thead><tbody>${
  L.map((l,i)=>`<tr data-i="${i}"><td>${esc(l.store)}</td><td><b>${kOf(l.sku)>=0?`<a href="#" class="skuhov" data-k="${kOf(l.sku)}" onclick="showSku('${esc(l.sku)}');return false">${esc(l.sku)}</a>`:esc(l.sku)}</b></td><td>${esc(l.cat||'')}</td><td>${l.type}</td>${trackOn()?`<td>${STG[l.st||0]}</td><td class="mut">${l.inw!=null?esc(addDays(CACHE.get(id).meta.date,l.inw)):'–'}</td>`:''}<td>${esc(l.design)}${l.meta&&l.meta!==l.design?' <span class="mut">'+esc(l.meta)+'</span>':''}</td><td>${esc(l.colour)}</td><td>${esc(l.sleeve)}</td>
  <td class="n">${l.units}</td><td class="n">${f0(l.sold)}</td><td class="n">${f1(l.proj)}</td><td class="n">${acc(l.sold,l.proj)}</td><td class="mut">${EVN[l.ev]||''}</td>
