@@ -46,6 +46,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
   ok(saved.lines.length > 0 && Math.abs(saved.lines.reduce((s, l) => s + l.units, 0) - units) === 0, 'saved units = name qty');
   ok(store.get(keys[0]).exp - Date.now() / 1000 > 34.9 * 86400, '35-day expiry set');
   ok(saved.meta.by === 'qc.user@snitch.co.in', 'saved by stored server-side from the login');
+  ok(saved.cfg && saved.cfg.sum && saved.cfg.sum.units === units && saved.cfg.sum.storeRows.length > 0 && saved.cfg.catMix === 'sales', 'allocation summary + gap closer saved with the allocation');
   let dl = null; w.downloadCsv = (rows, file) => { dl = { rows, file }; };
   ev(`closeSave();tabGo('saved')`); await tick(30);
   ok(d.querySelectorAll('#savedList tbody tr').length === 1, 'listed in Saved allocations');
@@ -160,6 +161,13 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 
   // ---- 3. remark -> rule -> engine follows it
   ev(`openSaved('${sid}')`); await tick(30);
+  { const tabs = [...d.querySelectorAll('#savedDetail [data-r="svtab"] label')].map(l => l.textContent).join('|');
+    const vis = () => [...d.querySelectorAll('#savedDetail [data-sv]')].filter(x => x.style.display !== 'none').map(x => x.dataset.sv).join();
+    const v0 = vis(); const inp = d.querySelector('#savedDetail [data-r="svtab"] input[value="sum"]'); inp.checked = true; inp.onchange();
+    const v1 = vis(), sumOk = /Allocation summary/.test(d.querySelector('#savedDetail [data-sv="sum"]').textContent) && !!d.querySelector('#savedDetail [data-sv="sum"] .fillbar');
+    const b = d.querySelector('#savedDetail [data-r="svtab"] input[value="perf"]'); b.checked = true; b.onchange();
+    console.log('  saved tabs:', JSON.stringify({ tabs, v0, v1, sumOk }));
+    ok(tabs === 'Performance|Summary|Breakdown|Lines & remarks' && v0 === 'perf' && v1 === 'sum' && sumOk, 'saved view: tabs show one section at a time; Summary has the saved gap closer'); }
   const li = ev(`CACHE.get('${sid}').lines.findIndex(l=>l.sleeve&&l.sleeve!=='Unknown')`);
   ok(li >= 0, 'a line with a sleeve');
   const L = JSON.parse(ev(`JSON.stringify(CACHE.get('${sid}').lines[${li}])`));
