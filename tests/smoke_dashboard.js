@@ -468,5 +468,23 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
   ok(r.mathOk && r.topOk, 'budget share: proportional = room x topwear delta / all deltas; "this run only" keeps the full room');
   ok(r.d1 !== r.d2, 'other-category delta follows the category mix toggle');
   ok(r.sumOk && r.fillOk && r.gapOk && r.ui, 'allocation summary totals add up; fill rises; gaps shrink'); }
+// --- v21: Use full budget (split by delta / mix, spill-over), budget used + reasons per store
+{ const r = JSON.parse(ev(`(()=>{const run=sh=>{R.scope='filtered';R.units='manual';R.mkind='units';R.min='';R.max=250;R.cat='both';R.share=sh;R.force=false;R.forceRoom=false;runUI();document.getElementById('aRun').click();
+    const xs=LASTPER.map(([si,b])=>[si,b,budgetUse(LAST,si,b)]).filter(x=>x[2]);return {xs,used:sum(xs.map(x=>x[2].u)),t:sum(xs.map(x=>x[2].t)),lines:LAST}};
+   const top=run('top'),A=run('all');
+   const over=A.xs.filter(x=>x[2].u>x[2].t).length,noReason=[...top.xs,...A.xs].filter(x=>x[2].st!=='full'&&!x[2].main).length;
+   let splitOk=true,mixOk=true;for(const [si,b] of A.xs){const g=[0,1].map(c=>{const h=D.health[si][c];return h?Math.max(0,h.catBase-h.netIst):0}),G=g[0]+g[1];
+    if(G>0){if(g[0]>g[1]&&b.cats[0]<b.cats[1])splitOk=false}else{const m=[0,1].map(c=>(D.health[si][c]||{}).catMix||0);if(m[0]>m[1]&&b.cats[0]<b.cats[1])mixOk=false}}
+   const spill=A.xs.filter(([si,b])=>{const u=[0,1].map(c=>sum(A.lines.filter(r=>r.si===si&&K[r.k][1]===c).map(r=>r.units)));return u.some((v,c)=>v>b.cats[c])}).length;
+   const html=document.getElementById('allocSum').innerHTML,ui=/budget used/.test(html)&&/<th[^>]*>Used<\\/th>/.test(html)&&/Partial|Full/.test(html);
+   const labs=[...document.querySelectorAll('[data-r="rshare"] label')].map(l=>l.textContent).join('|');R.share='prop';runUI();
+   const common=top.xs.map(x=>x[0]).filter(si=>A.xs.some(y=>y[0]===si)),cu=xs=>sum(xs.filter(x=>common.includes(x[0])).map(x=>x[2].u));
+   return JSON.stringify({common:common.length,topCommon:cu(top.xs),allCommon:cu(A.xs),top:+(top.used/top.t).toFixed(3),all:+(A.used/A.t).toFixed(3),over,noReason,splitOk,mixOk,spill,ui,labs})})()`));
+  console.log('  v21:', JSON.stringify(r));
+  ok(r.labs === 'Share with others|Topwear room only|Use full budget', 'three named budget share modes');
+  ok(r.allCommon >= r.topCommon && r.all >= 0.95 && r.over === 0, 'Use full budget spends (almost) all of the budget and never more');
+  ok(r.splitOk && r.mixOk, 'Use full budget splits by delta, else by category mix');
+  ok(r.spill > 0, 'unused room moves to the other category');
+  ok(r.noReason === 0 && r.ui, 'every partial / none store shows its reason; Used column + KPI shown'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
