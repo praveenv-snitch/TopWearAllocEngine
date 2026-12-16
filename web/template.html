@@ -125,7 +125,7 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
 <!-- ================= TAB 2 ================= -->
 <section class="tab" id="t-health">
  <div class="card"><div class="filters" id="f2"></div><div class="hint" id="fNote" style="margin-top:6px"></div></div>
- <div class="card"><h2>Store Health</h2><div class="hint">Click a store row (or pick exactly one store in the Stores filter) to open its detail. Hover a column header for its formula.
+ <div class="card"><div class="bar2" style="justify-content:space-between"><h2>Store Health</h2><span id="cbenchBox"></span></div><div class="hint">Click a store row (or pick exactly one store in the Stores filter) to open its detail. Hover a column header for its formula.
   Net stock after JIT / IST comes from STORE_CATEGORY_DELTA (size_category_meta_delta_offline). Stores without a base stock or a mapped cluster are excluded.</div>
   <div class="scroll" id="healthTbl"></div></div>
  <div id="storeDetail"></div>
@@ -233,7 +233,21 @@ function wireRadio(root,name,fn){root.querySelectorAll(`[data-r="${name}"] input
 // ---------------------------------------------------------------- store gaps + scoring (shared by placement and the bulk run)
 // price basis for bands, filters and gaps: 'mrp' (K[28], health.band) or 'asp' (K[46], health.bandAsp)
 let PBASIS='asp';      // price bands / price gaps on ASP by default (toggle on the Store Health price graph)
-const mixB=m=>(m&&m[MBENCH==='ideal'?0:2])||0;   // metafield-mix benchmark chosen on the Store Health graph (ideal or weighted sales)
+const mixB=m=>(m&&m[MBENCH==='ideal'?0:2])||0;
+// Category mix benchmark (Store Health toggle, default sales): 'ideal' = GS_SHEET3 CATEGORY_MIX; 'sales' = the store's
+// weighted sales share among apparel categories (50% L30 + 30% L15 + 20% L7, longtail excluded). It sets the category
+// base (= base stock x mix) and everything built on it: fill, ideal options, meta ideal options and the allocation room.
+let CBENCH='sales';const H0=new WeakMap();
+const catMixLbl=()=>CBENCH==='sales'?'sales mix':'ideal mix';
+function applyCatMix(){for(let si=0;si<NS;si++)for(let c=0;c<CATS.length;c++){const h=D.health[si][c];if(!h)continue;
+ let o=H0.get(h);if(!o){o={base:h.base,catBase:h.catBase,idealOpts:h.idealOpts,mo:Object.fromEntries(Object.entries(h.mixOpt||{}).map(([x,v])=>[x,v[0]]))};H0.set(h,o)}
+ const useS=CBENCH==='sales'&&h.salesCat>0&&h.baseStock>0;   // no sales share recorded -> ideal mix
+ h.catMix=useS?h.salesCat:h.idealCat;h.catMixSrc=useS?'sales':'ideal';
+ h.base=useS?Math.round(h.baseStock*h.salesCat):o.base;h.catBase=useS?h.base:o.catBase;
+ h.fill=h.base?h.stock/h.base:-1;h.fillNow=h.catBase?h.inv/h.catBase:-1;h.fillJit=h.catBase?h.netJit/h.catBase:-1;h.fillIst=h.catBase?h.netIst/h.catBase:-1;
+ h.idealOpts=useS?(h.base?Math.round(h.base/h.depth):0):o.idealOpts;
+ for(const x in h.mixOpt)h.mixOpt[x][0]=useS?Math.round(10*h.base*((h.mix[x]||[0])[0])/h.depth)/10:o.mo[x]}}
+applyCatMix();   // metafield-mix benchmark chosen on the Store Health graph (ideal or weighted sales)
 const bandOf=k=>W[K[k][PBASIS==='asp'?46:28]],bandMix=h=>(PBASIS==='asp'?h.bandAsp:h.band)||{};
 // ---- store rules from merchandiser remarks (Saved allocations tab). Kept in the Worker (live) + D.rules (last build fallback).
 //  rule {bc, type, value, sku, cat, text}: type sku = this SKU; design / meta / colour / sleeve / band / fit / collar / material =
@@ -517,7 +531,7 @@ const ALLOC_TIPS={store:'Store name (excluded: no base stock or unmapped cluster
  proj:'Projected rate of sale of THIS SKU at THIS store (units/day), from similar SKUs\' history',p30:'Projected sales in the next 30 days at this store (proj ROS × 30)',
  ev:'How much history backs the projection at this store (hover a value for details)',have:'Units of this SKU at the store now, incl. JIT and in-transit (before allocation)',
  score:'Weighted value of this line: expected sell-through + share of each store gap it closes. Higher = allocated first',
- fill:'STORE fill rate for this CATEGORY before allocation = category stock incl. JIT ÷ (base stock × ideal category mix)',
+ get fill(){return 'STORE fill rate for this CATEGORY before allocation = category stock incl. JIT ÷ (base stock × '+catMixLbl()+')'},
  str:'STORE sell-through for this CATEGORY, last 30 days (not the SKU)',
  mix:'Metafield gap of the STORE for this SKU\'s bucket before allocation: ideal share − actual stock share (pp). Positive = store is short of this bucket',
  col:'Colour gap of the STORE before allocation: cluster sales share of this colour − store stock share (pp). Positive = store is short of this colour',
@@ -615,7 +629,7 @@ const HOW_FRESH=`<div class="how"><b>How the fresh-pool run works (whole fresh p
  <li><b>Which stores.</b> The stores in scope (filtered stores, one store, or chosen clusters). In <b>Auto</b> a store qualifies only while its <b>fill after JIT + IST</b> is below ${Math.round(D.fresh.fill_budget*100)}% of base stock.</li>
  <li><b>How many units.</b> Auto: budget = ${Math.round(D.fresh.fill_budget*100)}% × base stock − net stock after JIT + IST (e.g. base 1,000 → 1,100 − 1,000 = 100 units). Net stock = inventory + JIT + IST in − ROS 7d × lead time − outward − IST given (STORE_CATEGORY_DELTA).
   The budget is split between Shirts and T-shirts by category gap (category base − category net stock), each category capped at ${Math.round(D.fresh.fill_budget*100)}% of its own category base. Manual: give one of units per store (max, optional min), options per store (styles × the store's category depth) or your own fill-rate target %. The category with the bigger delta always gets the bigger share.
-  If a store has room overall but no Shirts / T-shirts delta, it is not allocated: you get an alert and can keep it out or force allocate it.</li>
+  Held-back stores get an exact alert: fresh room but the chosen categories already at category base (force = split the room), or short in a category but no fresh room (force = send only that shortfall). Stores that are full, capped, have no stock data or were set to 0 are listed as notes with each store's fill and category shortfall.</li>
  <li><b>Colour family.</b> When a style goes fresh to a store, its other available colours (same style code, e.g. 4MSS4407-01 / -02) go to that store too — all of them, or up to "Colours per style" (SKU filters), picking the colours the store is shortest of. A style only starts at a store if the budget fits all those colours, so styles go complete; WH stock is still checked per colour.</li>
  <li><b>Pack rules.</b> Fresh only: exactly 2 coded prepacks (+ loose XS 1 / XXL 1 when the pack lacks them), else one complete loose set XS1 S2 M3 L3 XL2 XXL1 that uses one full size option of the zone.</li>
  <li><b>Best allocation.</b> Each store × SKU line is valued (expected sell-through + metafield, colour, price, option gaps + store freshness and target need) and the best line is taken first; WH stock, codes and the store's budget and gaps shrink, then the rest are re-valued. It stops when the budget, the pool or the demand runs out.</li><li><b>Store plan &amp; store order.</b> Manual units can be the same for all stores or set per store; depth per store sets how deep a style goes (depth 24 = 2 full sets of a style, 12 = one set).
@@ -915,7 +929,7 @@ function combinedHealth(si){     // selected category, or both summed
  const s=f=>hs.reduce((a,h)=>a+(h[f]||0),0),stock=s('stock'),l30=s('l30'),opts=s('opts'),cb=s('catBase'),ct=s('catTarget');
  const wavg=(f,by)=>hs.reduce((a,h)=>a+h[f]*h[by],0)/(s(by)||1);
  return {base:s('base'),stock,opts,idealOpts:s('idealOpts'),l30,str:wavg('str','stock'),doi:l30?stock/(l30/30):-1,cut:wavg('cut','opts'),fresh:wavg('fresh','stock'),aged:wavg('aged','stock'),
-  noSale:s('noSale'),rev90:s('rev90'),idealCat:s('idealCat'),target:hs[0].target,actual:hs[0].actual,jit:s('jit'),catBase:cb,inv:s('inv'),netJit:s('netJit'),netIst:s('netIst'),
+  noSale:s('noSale'),rev90:s('rev90'),idealCat:s('idealCat'),salesCat:s('salesCat'),catMix:s('catMix'),catMixSrc:hs[0].catMixSrc,target:hs[0].target,actual:hs[0].actual,jit:s('jit'),catBase:cb,inv:s('inv'),netJit:s('netJit'),netIst:s('netIst'),
   fillNow:cb?s('inv')/cb:-1,fillJit:cb?s('netJit')/cb:-1,fillIst:cb?s('netIst')/cb:-1,catTarget:ct,catTargetPct:ct?hs.reduce((a,h)=>a+h.catTarget*h.catTargetPct,0)/ct:0}}
 // store level (all categories, STORE_CATEGORY_DELTA): s[12] base, s[13] inventory, s[14] net after JIT, s[15] net after IST, s[16] has row
 const storeFill=si=>{const s=S[si];return s[16]&&s[12]?{now:s[13]/s[12],jit:s[14]/s[12],ist:s[15]/s[12]}:null};
@@ -934,56 +948,62 @@ function freshBudget(si,catMode,spec){
  const s=S[si],B=s[12],cs=catMode==='both'?[0,1]:[+catMode],cats=[0,0],kind=spec.kind||'auto';
  const FB=kind==='fill'?(+spec.fill||110)/100:D.fresh.fill_budget,pct=Math.round(FB*100);
  const hc=c=>D.health[si][c],gap=c=>hc(c)?Math.max(0,hc(c).catBase-hc(c).netIst):0;
- const depth=c=>spec.depth>0?spec.depth:hc(c)&&hc(c).depth?hc(c).depth:12,catName=cs.map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts').join(' / ');
+ const depth=c=>spec.depth>0?spec.depth:hc(c)&&hc(c).depth?hc(c).depth:12,cn=c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts',catName=cs.map(cn).join(' / ');
+ // exact per-store wording for the held-back cards: store fill vs target and each category's fill vs its base
+ const fillS=B?pc(s[15]/B):'–',catTxt=c=>hc(c)?`${cn(c)} ${pc(hc(c).fillIst)} of base (${gap(c)>0?'short '+f0(gap(c))+'u':'no delta'})`:cn(c)+' no category row',
+  det=()=>'store fill '+fillS+' vs '+pct+'% target · '+cs.map(catTxt).join(' · ');
  let total,lim=()=>Infinity,min=0;
  if(kind==='units'){total=Math.max(0,Math.floor(+spec.max||0));min=Math.max(0,+spec.min||0)}
  else if(kind==='options'){total=Math.max(0,Math.floor(+spec.max||0));min=Math.max(0,+spec.min||0)}     // in styles here, units below
- else{if(!s[16]||!B)return {total:0,cats,min,why:'not in STORE_CATEGORY_DELTA'};total=Math.max(0,Math.floor(FB*B-s[15]));
+ else{if(!s[16]||!B)return {total:0,cats,min,code:'nodata',why:!B?'no store base stock':'not in STORE_CATEGORY_DELTA (no net stock after JIT + IST)'};total=Math.max(0,Math.floor(FB*B-s[15]));
   if(!total){const gg=cs.map(gap);
    if(sum(gg)>0){    // the store is full overall, but Shirts / T-shirts are below their category base
-    if(!spec.forceRoom)return {total:0,cats,min,why:'store ≥ '+pct+'% fill, but '+catName+' delta '+f0(sum(gg))+'u',noRoom:true,catDelta:sum(gg)};
-    cs.forEach((c,i)=>cats[c]=Math.floor(gg[i]));return {total:sum(cats),cats,min,forcedRoom:true,why:'forced: category delta only (store ≥ '+pct+'%)'}}
-   return {total:0,cats,min,why:'fill after JIT + IST ≥ '+pct+'%'}};
+    const short=cs.filter((c,i)=>gg[i]>0).map(c=>cn(c)+' '+f0(gap(c))+'u').join(' + ');
+    if(!spec.forceRoom)return {total:0,cats,min,code:'noRoom',why:'store fill '+fillS+' ≥ '+pct+'% target, but short in '+short,det:det(),noRoom:true,catDelta:sum(gg)};
+    cs.forEach((c,i)=>cats[c]=Math.floor(gg[i]));return {total:sum(cats),cats,min,forcedRoom:true,det:det(),why:'forced: sending the category shortfall only ('+short+'); store fill '+fillS+' ≥ '+pct+'%'}}
+   return {total:0,cats,min,code:'full',det:det(),why:'store fill '+fillS+' ≥ '+pct+'% target and '+catName+' at or above category base: nothing needed'}};
   lim=c=>hc(c)?Math.max(0,Math.floor(FB*hc(c).catBase-hc(c).netIst)):0}
- if(!total)return {total:0,cats,min,why:'0 set'};
+ if(!total)return {total:0,cats,min,code:'zero',why:'0 units / styles set for this store in the Store plan'};
  const g=cs.map(gap),G=sum(g);
- if(G<=0&&!spec.force)return {total,cats,min,why:'room in the store but no '+catName+' delta',noCatDelta:true};
+ if(G<=0&&!spec.force)return {total,cats,min,code:'noCatDelta',det:det(),why:f0(total)+'u room in the store, but '+(cs.length>1?'both '+catName+' are':catName+' is')+' at or above category base',noCatDelta:true};
  const bw=cs.map(c=>hc(c)?hc(c).catBase:0),share=i=>G>0?g[i]/G:(sum(bw)?bw[i]/sum(bw):1/cs.length);
  if(G<=0)lim=()=>Infinity;                       // forced: the category caps would be 0, so they are lifted
  if(kind==='options'){cs.forEach((c,i)=>{cats[c]=Math.round(total*share(i))*depth(c)});min=Math.round(min*sum(cs.map((c,i)=>share(i)*depth(c))));total=sum(cats)}
  else{cs.forEach((c,i)=>{cats[c]=Math.min(Math.floor(total*share(i)),lim(c))});
   let left=total-sum(cats);for(const c of cs){const add=Math.min(left,lim(c)-cats[c]);if(add>0){cats[c]+=add;left-=add}}}   // spill-over to the other category
- return {total,cats,min,forced:G<=0,why:sum(cats)?(G<=0?'forced: split by category base':''):'both categories ≥ '+pct+'% of their category base'}}
+ return {total,cats,min,forced:G<=0,det:det(),code:sum(cats)?'':'capped',why:sum(cats)?(G<=0?'forced: '+f0(total)+'u split by category base':''):(cs.length>1?'both '+catName+' are':catName+' is')+' at or above '+pct+'% of category base, so the store room cannot be used'}}
 
 const HT={store:'Store name',fillS:'STORE fill after JIT + IST, all categories = (inventory + JIT + IST in − ROS 7d × lead time − outward − IST given) ÷ store base stock (STORE_CATEGORY_DELTA)',
  bud:'Fresh units the store can take in an auto run = '+Math.round(D.fresh.fill_budget*100)+'% × base stock − net stock after JIT + IST, split by Shirts / T-shirts delta. 0 ⚠ = room in the store but no Shirts / T-shirts delta (held back unless forced)',
- cbase:'Category base = base stock × ideal category mix (GS_SHEET3)',stock:'Category stock on hand + JIT (units)',
+ get cbase(){return CBENCH==='sales'?'Category base = base stock × sales mix (the store\'s weighted sales share of this category among apparel categories: 50% last 30 days + 30% last 15 + 20% last 7; longtail such as perfumes, shoes, belts, bags excluded)':'Category base = base stock × ideal category mix (GS_SHEET3)'},stock:'Category stock on hand + JIT (units)',
  fNow:'Fill now = category inventory ÷ category base',fJit:'Fill after JIT = (inventory + JIT − ROS 7d × lead time − outward) ÷ category base',
  fIst:'Fill after IST = (inventory + JIT + IST in − ROS 7d × lead time − outward − IST given) ÷ category base',
- mix:'Category share of the store\'s apparel stock (actual) / ideal category mix (GS_SHEET3)',opts:'Options (styles) the store carries now incl. JIT',
- iopts:'Ideal options = base stock × ideal category mix ÷ depth (DEPT_IDEAL)',ogap:'Ideal options − options carried (positive = room for new styles)',
+ get mix(){return 'Category share of the store\'s apparel stock (actual) / '+(CBENCH==='sales'?'sales mix (weighted sales share among apparel categories)':'ideal category mix (GS_SHEET3)')+'. Hover a value for both benchmarks'},opts:'Options (styles) the store carries now incl. JIT',
+ get iopts(){return 'Ideal options = base stock × '+catMixLbl()+' ÷ depth (DEPT_IDEAL)'},ogap:'Ideal options − options carried (positive = room for new styles)',
  l30:'Units sold in the last 30 days',str:'Sell-through, 30 days',doi:'Days of inventory = stock ÷ (L30 ÷ 30); red above the store DOI cap',
  cut:'Share of options that are size-broken incl. JIT',fresh:'Share of stock inwarded to the store within '+D.freshDays+' days',aged:'Share of stock older than 120 days',
  nos:'Options with no sale in 30 days that are older than 30 days',ctgt:'MTD category target (to yesterday) = monthly category target × days gone ÷ days in month. Monthly category target (FACT_PARETO_TARGET_PERFORMANCE_SUMMARY, store wise) = store month target × (category inventory share × category ASP) ÷ Σ over the store\'s categories',
  cach:'MTD achievement = category revenue this month to yesterday ÷ MTD category target. Below 100% = behind'};
 function refresh2(){
  clusterOpts();msSync();
+ {const b=document.getElementById('cbenchBox');if(b){b.innerHTML=`<span class="hint">Category mix</span> ${radio('cbench',[['sales','Sales mix','Category base = base stock × the store\'s weighted sales share of the category among apparel categories (50% last 30 days, 30% last 15, 20% last 7; longtail excluded)'],['ideal','Ideal mix','Category base = base stock × GS_SHEET3 ideal category mix']],CBENCH)} <span class="hint">used for category base, fill, options and allocation</span>`;
+  wireRadio(b,'cbench',v=>{CBENCH=v;applyCatMix();refresh2();if(CUR!==null)renderPlacement()})}}
 
  const sts=storesFiltered();document.getElementById('fCount').textContent=sts.length+' stores';
  document.getElementById('fNote').innerHTML=subsetOn()?`<span class="warn">Price / age filter on:</span> stock, options, L30, STR, DOI, cut, fresh and aged are recomputed on the store stock of SKUs ${F.band?'in '+esc(F.band):''}${F.band&&F.age?' and ':''}${F.age?'of age "'+esc(document.getElementById('fAge').selectedOptions[0].text)+'"':''}. Fill and targets stay at category level.`:'';
  const el=document.getElementById('healthTbl'),catBoth=F.cat==='';
  el.innerHTML=`<table><thead><tr>${th('Store',HT.store)}${th('POC','Cluster POC (STORE_CATEGORY_DELTA)')}${th('Cluster')}${th('Zone')}${th('Type')}${th('Store fill after IST',HT.fillS,'n')}${th('Fresh budget',HT.bud,'n')}
- ${th('Cat base',HT.cbase,'n')}${th('Stock+JIT',HT.stock,'n')}${th('Fill now',HT.fNow,'n')}${th('After JIT',HT.fJit,'n')}${th('After IST',HT.fIst,'n')}${th('Cat mix act / ideal',HT.mix,'n')}
+ ${th('Cat base',HT.cbase,'n')}${th('Stock+JIT',HT.stock,'n')}${th('Fill now',HT.fNow,'n')}${th('After JIT',HT.fJit,'n')}${th('After IST',HT.fIst,'n')}${th('Cat mix act / '+(CBENCH==='sales'?'sales':'ideal'),HT.mix,'n')}
  ${th('Options',HT.opts,'n')}${th('Ideal opts',HT.iopts,'n')}${th('Opt gap',HT.ogap,'n')}${th('L30',HT.l30,'n')}${th('STR',HT.str,'n')}${th('DOI',HT.doi,'n')}${th('Cut %',HT.cut,'n')}
  ${th('Fresh %',HT.fresh,'n')}${th('Aged >120d',HT.aged,'n')}${th('No sale 30d',HT.nos,'n')}${th('Cat target MTD',HT.ctgt,'n')}${th('Cat achieved MTD',HT.cach,'n')}</tr></thead><tbody>${
  sts.map(si=>{const s=S[si],h=combinedHealth(si);if(!h)return'';const catAct=s[11]?h.stock/s[11]:0,sf=storeFill(si),bud=freshBudget(si,'both',null);
  const fc=x=>x<0?'':x>1.1?'bad':x<.85?'warn':'good',behind=h.catTarget?h.catTargetPct<100:false;
  return `<tr class="click" data-si="${si}"><td>${esc(s[1])}</td><td>${esc(s[17])}</td><td>${esc(s[6])}</td><td>${s[5]}</td><td>${s[2]}</td>
  <td class="n ${sf?fc(sf.ist):''}" data-v="${sf?sf.ist:-1}" title="${sf?'now '+pc(sf.now)+' · after JIT '+pc(sf.jit)+' · base '+f0(s[12]):'no STORE_CATEGORY_DELTA row'}">${sf?pc(sf.ist):'–'}</td>
- <td class="n" data-v="${sum(bud.cats)}" title="${esc(bud.why||('Shirts '+bud.cats[0]+' · T-shirts '+bud.cats[1]))}">${sum(bud.cats)?f0(sum(bud.cats)):bud.noCatDelta?'<span class="warn">0 ⚠</span>':'<span class="mut">0</span>'}</td>
+ <td class="n" data-v="${sum(bud.cats)}" title="${esc((bud.why||('Shirts '+bud.cats[0]+' · T-shirts '+bud.cats[1]))+(bud.det?'\n'+bud.det:''))}">${sum(bud.cats)?f0(sum(bud.cats)):bud.noCatDelta?'<span class="warn">0 ⚠</span>':'<span class="mut">0</span>'}</td>
  <td class="n">${f0(h.catBase)}</td><td class="n">${f0(h.stock)}</td>
  <td class="n ${fc(h.fillNow)}" data-v="${h.fillNow}">${pc(h.fillNow)}</td><td class="n ${fc(h.fillJit)}" data-v="${h.fillJit}">${pc(h.fillJit)}</td><td class="n ${fc(h.fillIst)}" data-v="${h.fillIst}">${pc(h.fillIst)}</td>
- <td class="n" data-v="${catAct-h.idealCat}">${pc(catAct)} / ${pc(h.idealCat)}</td>
+ <td class="n" data-v="${catAct-h.catMix}" title="Ideal mix (GS_SHEET3) ${pc(h.idealCat)} · sales mix (weighted, apparel only) ${pc(h.salesCat)}${h.catMixSrc==='ideal'&&CBENCH==='sales'?' · no sales share recorded, ideal used':''}">${pc(catAct)} / ${pc(h.catMix)}</td>
  <td class="n">${h.opts}</td><td class="n">${h.idealOpts}</td><td class="n ${h.idealOpts-h.opts>0?'warn':''}">${h.idealOpts-h.opts}</td><td class="n">${f0(h.l30)}</td><td class="n">${pc(h.str)}</td>
  <td class="n ${h.doi>s[10]?'bad':''}" data-v="${h.doi}">${h.doi<0?'–':f0(h.doi)}</td><td class="n ${h.cut>.3?'bad':''}" data-v="${h.cut}">${pc(h.cut)}</td><td class="n ${h.fresh<.2?'warn':''}" data-v="${h.fresh}">${pc(h.fresh)}</td>
  <td class="n ${h.aged>.3?'bad':''}" data-v="${h.aged}">${pc(h.aged)}</td><td class="n">${h.noSale}</td>
@@ -1021,7 +1041,7 @@ function storeDetail(si){
  const mk=D.mixKeys[CATS[c]].filter(x=>hh.mix[x]),bi=MBENCH==='ideal'?0:2;
  const mixObj=Object.fromEntries(mk.map(x=>[x,[hh.mix[x][bi]||0,hh.mix[x][1]||0]]));
  const dev=mk.map(x=>{const m=hh.mix[x],o=(hh.mixOpt||{})[x]||[0,0];return {x,ideal:m[0],stock:m[1],sale:m[2]||0,io:o[0],ao:o[1],d:(m[1]-(m[bi]||0))}}).sort((p,q)=>Math.abs(q.d)-Math.abs(p.d));
- const tip=`Ideal options = base stock (${f0(s[9])}) × category mix (${pc(hh.idealCat)}) ÷ depth (${hh.depth}) = ${hh.idealOpts}`;
+ const tip=`Ideal options = base stock (${f0(hh.baseStock||s[9])}) × ${catMixLbl()} (${pc(hh.catMix)}) ÷ depth (${hh.depth}) = ${hh.idealOpts}`;
  h+=`<h3>${CATS[c]}</h3><div class="kpi">
    <div title="${esc(HT.cbase)}"><b>${f0(hh.catBase)}</b><span>category base</span></div>
    <div title="${esc(HT.fNow)}"><b>${pc(hh.fillNow)}</b><span>fill now (${f0(hh.inv)})</span></div>
@@ -1040,7 +1060,7 @@ function storeDetail(si){
    ${bars(mixObj,'Metafield mix ('+(CATS[c]==='T-SHIRTS'?'collar | designs':'designs')+') · vs '+(MBENCH==='ideal'?'ideal mix':'weighted sales share'),mk)}
    <details style="margin-top:6px"><summary class="mut" style="cursor:pointer">Deviation detail &amp; ideal options per meta combination</summary>
    <table class="mini2"><thead><tr><th>Meta combination</th><th class="n">Ideal</th><th class="n" title="Weighted sales share: 50% L30 + 30% L15 + 20% L7">Sales (wtd)</th><th class="n">Stock</th><th class="n" title="Stock share − selected benchmark">Deviation</th>
-   <th class="n" title="Ideal options = base stock × category mix × meta ideal mix ÷ depth">Ideal opts</th><th class="n">Options</th><th class="n">Opt gap</th></tr></thead><tbody>${dev.map(r=>`<tr><td>${esc(r.x)}</td><td class="n">${pc(r.ideal)}</td><td class="n">${pc(r.sale)}</td><td class="n">${pc(r.stock)}</td>
+   <th class="n" title="Ideal options = base stock × ${catMixLbl()} × meta ideal mix ÷ depth">Ideal opts</th><th class="n">Options</th><th class="n">Opt gap</th></tr></thead><tbody>${dev.map(r=>`<tr><td>${esc(r.x)}</td><td class="n">${pc(r.ideal)}</td><td class="n">${pc(r.sale)}</td><td class="n">${pc(r.stock)}</td>
    <td class="n ${Math.abs(r.d)<.02?'mut':r.d>0?'bad':'good'}">${r.d>0?'+':''}${(r.d*100).toFixed(1)}pp</td><td class="n">${f1(r.io)}</td><td class="n">${r.ao}</td><td class="n ${r.io-r.ao>=1?'warn':''}">${f1(r.io-r.ao)}</td></tr>`).join('')}</tbody></table></details></div>
    <div class="grow">${bars(hh.col,'Colour mix · vs cluster weighted sales share')}</div></div>
   <div class="row"><div class="grow">${bars(hh.sleeve||{},'Sleeve · vs store weighted sales share')}</div></div>
@@ -1184,6 +1204,7 @@ function wirePlan(el){const t=el.querySelector('#rPlanTog');if(t)t.onclick=e=>{e
   tr.addEventListener('drop',e=>{e.preventDefault();const from=+(e.dataTransfer&&e.dataTransfer.getData('text/plain'));if(!isNaN(from)&&from!==si)move(from,i())})})}
 function scopeStores(){if(R.scope==='store')return R.store===''?[]:[+R.store];
  if(R.scope==='cluster'){const out=[];for(let si=0;si<NS;si++)if(R.clusters.has(S[si][6]))out.push(si);return out}return storesFiltered()}
+const runCats=()=>(R.cat==='both'?[0,1]:[+R.cat]).map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts').join(' / ');
 function budgets(sts){const m=new Map(),per=[],spec=budgetSpec();for(const si of sts){const b=freshBudget(si,R.cat,storeSpec(si,spec));per.push([si,b]);
  if(b.cats[0])m.set(si*2,b.cats[0]);if(b.cats[1])m.set(si*2+1,b.cats[1])}return {m,per}}
 // fresh-run SKU filters (store_avail.py filters): warehouse, fresh / repeat, prepack, depth, allocation status, SKU,
@@ -1246,17 +1267,25 @@ function runPreview(){const el=document.getElementById('aPreview');if(!el)return
  // held-back stores, two cases, each with its own Force / Undo
  const all=budgets(sts).per,box=document.getElementById('aAlert');
  const A=all.filter(x=>R.force?x[1].forced&&sum(x[1].cats):x[1].noCatDelta),B=all.filter(x=>R.forceRoom?x[1].forcedRoom:x[1].noRoom);
- const list=xs=>`<details style="display:inline"><summary class="mut" style="display:inline;cursor:pointer">show stores</summary> ${xs.map(([si,b])=>esc(S[si][1])+' ('+f0(b.total||b.catDelta||0)+'u)').join(', ')}</details>`;
+ const list=xs=>`<details style="display:inline"><summary class="mut" style="display:inline;cursor:pointer">show stores</summary><ul class="hint" style="margin:4px 0 0 16px;padding:0">${xs.map(([si,b])=>`<li><b>${esc(S[si][1])}</b>: ${esc(b.why)}${b.det?` <span class="mut">(${esc(b.det)})</span>`:''}</li>`).join('')}</ul></details>`;
+ const cs=R.cat==='both'?[0,1]:[+R.cat],catName=cs.map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts').join(' / '),are=cs.length>1?'are':'is',
+  tgt=(R.units==='manual'&&R.mkind==='fill'?R.fill:Math.round(D.fresh.fill_budget*100))+'%';
  const card=(xs,on,id,head,body,forceTxt)=>!xs.length?'':on
   ?`<div class="alertbox ok"><b>Force allocate is ON</b> for ${xs.length} store(s): ${head}. ${list(xs)} <button class="b" id="${id}Undo">Undo (hold them back)</button></div>`
   :`<div class="alertbox" id="${id}Box"><b>⚠ ${xs.length} store(s): ${head}</b> — ${body}, so they are <b>not allocated</b>. ${list(xs)}
    <div style="margin-top:6px"><button class="b" id="${id}Ok">OK, keep them out</button> <button class="b p" id="${id}Force">${forceTxt}</button></div></div>`;
- box.innerHTML=card(A,R.force,'aA','fresh room in the store but no Shirts / T-shirts delta','both categories are already at or above their category base after JIT + IST','Force allocate (split by category base)')
-  +card(B,R.forceRoom,'aB','Shirts / T-shirts delta but no fresh room','the store is already at or above the '+(R.units==='manual'&&R.mkind==='fill'?R.fill:Math.round(D.fresh.fill_budget*100))+'% fill target after JIT + IST','Force allocate (send the category delta only)');
+ const shortIn=[0,1].filter(c=>cs.includes(c)&&B.some(([si])=>{const h=D.health[si][c];return h&&h.catBase-h.netIst>0})).map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts'),shortTxt=shortIn.join(' and / or ')||catName;
+ const info=(code,head,body)=>{const xs=all.filter(x=>x[1].code===code);return xs.length?`<div class="hint" style="margin-top:6px"><b>${xs.length} store(s): ${head}</b> — ${body}. ${list(xs)}</div>`:''};   // not held back by a choice: info only, no Force
+ box.innerHTML=card(A,R.force,'aA',`store has fresh room, but ${catName} ${are} already at or above category base`,`the store is below the ${tgt} fill target after JIT + IST, but no ${catName} shortfall exists`,cs.length>1?'Force allocate (split the room by category base)':`Force allocate (send the room as ${catName})`)
+  +card(B,R.forceRoom,'aB',`short in ${shortTxt}, but the store has no fresh room`,`the store is already at or above the ${tgt} fill target after JIT + IST (all categories); each store below shows which category is short and by how much`,`Force allocate (send only the ${shortTxt} shortfall)`)
+  +info('full',`full, nothing needed`,`store at or above the ${tgt} fill target and ${catName} ${are} at or above category base after JIT + IST`)
+  +info('capped',`room in the store, but ${catName} ${are} at the category cap`,`each category is already at or above ${tgt} of its category base, so no units are sent`)
+  +info('nodata',`no stock data, skipped`,`no base stock or no row in STORE_CATEGORY_DELTA, so fill cannot be worked out`)
+  +info('zero',`0 set in the Store plan`,`these stores were set to 0 units / styles`);
  const reRun=()=>{runPreview();if(RAN)document.getElementById('aRun').click()};
  const on=(id,fn)=>{const e=document.getElementById(id);if(e)e.onclick=fn};
- on('aAForce',()=>{R.force=true;reRun()});on('aAUndo',()=>{R.force=false;reRun()});on('aAOk',()=>{document.getElementById('aABox').outerHTML='<div class="hint">Kept out: '+A.length+' store(s) with no category delta.</div>'});
- on('aBForce',()=>{R.forceRoom=true;reRun()});on('aBUndo',()=>{R.forceRoom=false;reRun()});on('aBOk',()=>{document.getElementById('aBBox').outerHTML='<div class="hint">Kept out: '+B.length+' store(s) with no fresh room.</div>'})}
+ on('aAForce',()=>{R.force=true;reRun()});on('aAUndo',()=>{R.force=false;reRun()});on('aAOk',()=>{document.getElementById('aABox').outerHTML='<div class="hint">Kept out: '+A.length+' store(s) with fresh room but no '+catName+' shortfall.</div>'});
+ on('aBForce',()=>{R.forceRoom=true;reRun()});on('aBUndo',()=>{R.forceRoom=false;reRun()});on('aBOk',()=>{document.getElementById('aBBox').outerHTML='<div class="hint">Kept out: '+B.length+' store(s) short in '+catName+' but with no fresh room.</div>'})}
 let LAST=[],LASTPER=[],RAN=false;
 document.getElementById('aRun').onclick=()=>{
  const t0=performance.now(),sts=scopeStores(),{m,per}=budgets(sts),exh=false,
@@ -1281,8 +1310,8 @@ function renderAlloc(out,ks,sts,per,ms){
  <div title="Lines whose units / codes were all on hand when taken"><b class="${bad?'bad':'good'}">${bad?bad+' ✗':'all ✓'}</b><span>fulfilment check</span></div>
  <div><b>${(ms/1000).toFixed(1)}s</b><span>run time</span></div></div>
  ${lowMin?`<div class="warn" style="margin-top:4px">${lowMin} store(s) ended below the minimum (not enough fresh SKUs / WH stock that fit) — see the budget table.</div>`:''}
- ${nd?`<div class="warn" style="margin-top:4px">${nd} store(s) held back: room overall but no Shirts / T-shirts delta (use "Force allocate" above to include them).</div>`:''}
- ${nb?`<div class="warn" style="margin-top:4px">${nb} store(s) held back: Shirts / T-shirts delta but no fresh room (use "Force allocate" above to send the category delta).</div>`:''}
+ ${nd?`<div class="warn" style="margin-top:4px">${nd} store(s) held back: the store has fresh room, but ${runCats()} ${R.cat==='both'?'are':'is'} already at or above category base (use "Force allocate" above to include them).</div>`:''}
+ ${nb?`<div class="warn" style="margin-top:4px">${nb} store(s) held back: short in ${runCats()}, but the store is already at or above its fill target (use "Force allocate" above to send only the shortfall).</div>`:''}
  ${minNote(out)}${ruleNote(out)}${blockNote()}
  ${exN.length?`<div class="hint" style="margin-top:4px">Exhaust stock: ${f0(sum(exN.map(r=>r.units)))} units in ${exN.length} extra lines beyond the budgets (tagged "exhaust").</div>`:''}
  ${noProj?`<div class="hint" style="margin-top:4px">${noProj} fresh-pool SKUs have no demand projection (no similar SKUs) and were skipped.</div>`:''}
@@ -1431,7 +1460,7 @@ async function doSave(){const d=document.getElementById('saveDlg'),msg=d.querySe
  if(SAVED.some(x=>x.meta.name===name)){let i=2;while(SAVED.some(x=>x.meta.name===name+'_'+i))i++;name+='_'+i}
  const pocs=[...new Set(out.map(r=>String(S[r.si][17]||'').toUpperCase()))];
  const body={meta:{name,date:istDate(),poc:pocs.length===1?pocs[0]:'MULTI',stores:new Set(out.map(r=>r.si)).size,skus:new Set(out.map(r=>r.k)).size,
-  units:sum(out.map(r=>r.units)),by,src:SAVE_SRC},cfg:{built:D.built||'',weights:weights(),cover:D.alloc.days_cover},lines:freezeLines(out),csv:allocCsv(out),res:blockOf(out,SAVE_SRC)};
+  units:sum(out.map(r=>r.units)),by,src:SAVE_SRC},cfg:{built:D.built||'',catMix:CBENCH,weights:weights(),cover:D.alloc.days_cover},lines:freezeLines(out),csv:allocCsv(out),res:blockOf(out,SAVE_SRC)};
  msg.textContent='Saving…';
  try{const r=await api('allocs',{method:'POST',body:JSON.stringify(body)});SAVED=SAVED.filter(x=>x.id!==r.id);SAVED.unshift({id:r.id,meta:r.meta,exp:r.exp});
   CACHE.set(r.id,{meta:r.meta,cfg:body.cfg,lines:body.lines,csv:body.csv});msg.textContent='';closeSave();renderSaved();
