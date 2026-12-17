@@ -659,8 +659,8 @@ function downloadCsv(rows,file){const blob=new Blob([rows.join('\n')],{type:'tex
  el.href=u;el.download=file;document.body.appendChild(el);el.click();el.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function downloadAlloc(out,name){downloadCsv(allocCsv(out),name+'_'+new Date().toISOString().slice(0,10)+'.csv')}
 // ---- Download SO: Unicommerce sale-order upload built from the allocation file rows (the merchandising FINAL_OUTPUT SQL).
-// One SO per store x facility x channel x order type; code = LEFT(UC Short Name, 6) + 5-digit number, one number per
-// facility x channel x type group (shared by all stores), numbers above max(B2B max at refresh, topwear register).
+// Merchandising SQL SRU_RPL_6_AUG_26: one SO per store x facility x loose/prepack (x order type); code = LEFT(UC Short Name, 6)
+// + 5-digit number; per store base+1, +2.. over its SOs (WH2, WH1, NORTH, other; loose before prepack), base = max(B2B max, register).
 const SO_COLS=['Sales Order Code*','Display Sales Order Code','Notification Email','Notification Mobile','COD*','Channel','Priority','Shipping Address Id',
  'Shipping Address Name','Shipping Address Line 1','Shipping Address Line 2','Shipping Address City','Shipping Address State','Shipping Address Country',
  'Shipping Address Pincode','Shipping Address Latitude','Shipping Address Longitude','Shipping Address Phone','Billing Address Id','Billing Address Name',
@@ -672,13 +672,13 @@ const SO_COLS=['Sales Order Code*','Display Sales Order Code','Notification Emai
  'Prepaid Amount','Customer Code','Currency Code','Customer GSTIN','Order Total Shipping Charges','Fulfillment Tat','Shipping Package Type Code','Transaction Id',
  'Transaction Date as dd/MM/yyyy hh:mm:ss','Amount Paid','Payment Mode','Transaction Note','Facility Code','Parent Sale Order Code','Item Tag',
  'CHANNEL_ORDER_NUMBER','DiscountCode','GiftMessage','Order_Type','SaleInvoicePrefix','ShopifyTags','SnitchOnline','STORE-CODE*'];
-const SO_MIN=15,FAC_NORTH='SAPL-NORTH-TAURU';
-// channel suffix: NORTH all B2B; prepacks always B2B; WH1 fresh / RPL B2C; WH2 fresh B2B, RPL B2C
-const soChan=(fac,pack,otype)=>fac===FAC_NORTH||pack?'_B2B':fac==='SAPL-WH1'?'_B2C':fac==='SAPL-WH2'?(otype==='RPL'?'_B2C':'_B2B'):'';
-// selling price per unit: COCO / COFO cost, FOCO cost x 1.25, Rohtak (199) MRP x 0.83, Sikar (166) MRP x 0.65
-const SO_MRP_RULE={199:[0.83,'Rohtak: MRP − 17%'],166:[0.65,'Sikar: MRP − 35%']};
-function soPrice(bc,storeName,cost,mrp){const r=SO_MRP_RULE[bc];if(r)return {p:mrp*r[0],rule:r[1]};const t=(String(storeName).split('-')[1]||'').trim().toUpperCase();
- if(t==='FOCO')return {p:cost*1.25,rule:'FOCO: cost + 25%'};if(t==='COCO'||t==='COFO')return {p:cost,rule:t+': cost'};return {p:cost,rule:'cost (no rule for '+(t||'this store')+')',warn:true}}
+const SO_MIN=15,FAC_NORTH='SAPL-NORTH-TAURU',SO_FAC_ORDER={'SAPL-WH2':1,'SAPL-WH1':2,[FAC_NORTH]:3};
+// TEMP HOLD (SQL): stores paused from replen get no SO line; remove a code when its hold is lifted
+const SO_HOLD=new Set([135,39,149,91,40,64,162,144,86,159,188,166]);
+// channel: prepacks, NORTH and WH2 fresh -> CHANNEL_B2B; WH1 and WH2 RPL -> the plain CHANNEL (B2C = no suffix)
+const soChan=(fac,pack,otype)=>fac===FAC_NORTH||pack||(fac==='SAPL-WH2'&&otype!=='RPL')?'_B2B':'';
+// selling price per unit: cost, FOCO stores (Store Name contains FOCO) cost x 1.25
+function soPrice(bc,storeName,cost){return /FOCO/i.test(String(storeName))?{p:cost*1.25,rule:'FOCO: cost + 25%'}:{p:cost,rule:'cost'}}
 const csvSplit=l=>{const o=[];let c='',q=false;for(let i=0;i<l.length;i++){const ch=l[i];if(q){if(ch==='"'){if(l[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===','){o.push(c);c=''}else c+=ch}o.push(c);return o};
 const SZ_OF=Object.fromEntries(SZ.map((z,i)=>[SKU_SIZE[z]||z,i]));
 function soTat(now){const t=new Date((now||Date.now())+330*60000),d=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate()+2));
@@ -690,16 +690,20 @@ function soPlan(csv){const h=csvSplit(csv[0]),ix=n=>h.indexOf(n),R_=csv.slice(1)
  const agg=new Map();
  for(const c of R_){const bc=+c[ix('BRANCH_CODE')],fac=c[ix('FACILITY')].toUpperCase(),code=c[ix('SKU_CODE')].toUpperCase(),qty=+c[ix('QTY')]||0,pack=c[ix('ITEM_TYPE')]==='PREPACK',
    otype=c[ix('ALLOCATION_TYPE')]==='REPLEN'?'RPL':'FRESH',grp=c[ix('SKU_GROUP')].toUpperCase(),depth=+c[ix('PREPACK_DEPTH')]||0,mrp=+c[ix('MRP')]||0,size=c[ix('SIZE')];
-  if(qty<=0)continue;const key=[bc,fac,code,otype].join('|'),o=agg.get(key),un=pack?qty*depth:qty;if(o){o.qty+=qty;o.units+=un;continue}   // a prepack code is Quantity 1 = depth units
+  if(qty<=0||SO_HOLD.has(bc))continue;const key=[bc,fac,code,otype].join('|'),o=agg.get(key),un=pack?qty*depth:qty;if(o){o.qty+=qty;o.units+=un;continue}   // a prepack code is Quantity 1 = depth units
   const k=idx[grp],cr=k!=null?soCost(k):[];let cost=0;
-  if(pack){const ratio=(D.packs.prepack||{})[String(depth)]||[];cost=sum(ratio.map((u,z)=>u*(cr[z]||0)));if(ratio.some((u,z)=>u&&!cr[z]))warn.cost.add(grp)}
+  if(pack){const ratio=(D.packs.prepack||{})[String(depth)]||[];cost=Math.max(0,...ratio.map((u,z)=>u?(cr[z]||0):0))*depth;if(ratio.some((u,z)=>u&&!cr[z]))warn.cost.add(grp)}   // component cost x depth
   else{cost=cr[SZ_OF[size]]||0;if(!cost)warn.cost.add(code)}
   agg.set(key,{bc,fac,code,qty,units:un,pack,otype,mrp:pack?mrp*depth:mrp,cost})}
- const lines=[...agg.values()];lines.forEach(l=>{l.chan=soChan(l.fac,l.pack,l.otype);l.grp=l.fac+'|'+l.chan+'|'+l.otype});
- const groups=[...new Set(lines.map(l=>l.grp))].sort();
- return {groups,n:lines.length,build(base){const num=new Map(groups.map((g,i)=>[g,base+10+i])),tat=soTat(),rows=[];
-  for(const l of lines){const u=SO.uc[l.bc]||null;if(!u){warn.store.add(l.bc)}const uc=u||{},so=String(uc['Short Name']||'').slice(0,6)+String(num.get(l.grp)).padStart(5,'0');
-   const pr=soPrice(l.bc,uc['Store Name']||'',l.cost,l.mrp);if(pr.warn)warn.rule.add(uc['Store Name']||l.bc);
+ const lines=[...agg.values()];lines.forEach(l=>{l.chan=soChan(l.fac,l.pack,l.otype);l.grp=l.fac+'|'+(l.pack?1:0)+'|'+l.otype});
+ // per store: rank its SOs WH2, WH1, NORTH, other facility, loose before prepack (the SQL's DENSE_RANK per branch)
+ const rank=new Map(),byStore=new Map();lines.forEach(l=>{if(!byStore.has(l.bc))byStore.set(l.bc,new Map());byStore.get(l.bc).set(l.grp,l)});
+ for(const [bc,gs] of byStore){[...gs.values()].sort((p,q)=>(SO_FAC_ORDER[p.fac]||4)-(SO_FAC_ORDER[q.fac]||4)||(p.fac<q.fac?-1:p.fac>q.fac?1:0)||(p.pack-q.pack)||(p.otype<q.otype?-1:p.otype>q.otype?1:0))
+  .forEach((l,i)=>rank.set(bc+'#'+l.grp,i+1))}
+ const groups=[...new Set(lines.map(l=>l.grp))].sort(),span=Math.max(0,...[...byStore.values()].map(g=>g.size));
+ return {groups,span,n:lines.length,build(base){const tat=soTat(),rows=[];
+  for(const l of lines){const u=SO.uc[l.bc]||null;if(!u){warn.store.add(l.bc)}const uc=u||{},so=String(uc['Short Name']||'').slice(0,6)+String(base+rank.get(l.bc+'#'+l.grp)).padStart(5,'0');
+   const pr=soPrice(l.bc,uc['Store Name']||'',l.cost);
    const st=String(uc['Shipping Address State']||'').toUpperCase(),prefix=(l.fac===FAC_NORTH&&st==='HARYANA')||((l.fac==='SAPL-WH1'||l.fac==='SAPL-WH2')&&st==='KARNATAKA')?'ST':'WS';
    rows.push({so,l,pr,v:{'Sales Order Code*':so,'Display Sales Order Code':so,'Notification Email':uc['EMAIL ID']||'','COD*':1,'Channel':(uc.CHANNEL||'')+l.chan,
     'Shipping Address Id':uc['STORE CODE']||'','Shipping Address Name':uc['Shipping Address Name']||'','Shipping Address Line 1':uc['Shipping Address Line 2']||'',
@@ -718,7 +722,7 @@ function soPlan(csv){const h=csvSplit(csv[0]),ix=n=>h.indexOf(n),R_=csv.slice(1)
   keep.sort((p,q)=>p.l.bc-q.l.bc||(p.l.fac<q.l.fac?-1:p.l.fac>q.l.fac?1:0));
   const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   return {csv:[SO_COLS.map(q).join(','),...keep.map(r=>SO_COLS.map(c=>q(r.v[c])).join(','))],orders:new Set(keep.map(r=>r.so)).size,units:sum(keep.map(r=>r.l.units)),qty:sum(keep.map(r=>r.l.qty)),
-   dropped,top:base+10+groups.length-1,warn:{store:[...warn.store],cost:[...warn.cost],rule:[...warn.rule]}}}}}
+   dropped,top:base+span,warn:{store:[...warn.store],cost:[...warn.cost],rule:[...warn.rule]}}}}}
 function soNote(r){const w=r.warn,parts=[`${r.orders} sale orders · ${f0(r.units)} units`];
  if(r.dropped.length)parts.push(`${r.dropped.length} SO under ${SO_MIN} units left out (${r.dropped.slice(0,4).map(d=>shortName(bcName(d.bc))+' '+d.fac.replace('SAPL-','')+' '+d.qty+'u').join(', ')}${r.dropped.length>4?' …':''})`);
  if(w.store.length)parts.push(`no UC store row for ${w.store.join(', ')}`);if(w.cost.length)parts.push(`${w.cost.length} item${w.cost.length>1?'s':''} without cost price (${w.cost.slice(0,3).join(', ')}${w.cost.length>3?' …':''})`);
@@ -727,7 +731,7 @@ function soNote(r){const w=r.warn,parts=[`${r.orders} sale orders · ${f0(r.unit
 async function downloadSO(csv,name,allocId){try{
   if(allocId){try{const ex=await api('allocs/'+allocId+'/so');downloadCsv(ex.rows,name+'_SO.csv');toast('SO file re-downloaded (same codes as issued '+new Date(ex.at).toLocaleDateString()+')');return}catch(e){if(!/none/.test(e.message))throw e}}
   const plan=soPlan(csv);if(!plan.n){alert('Nothing to put in an SO file.');return}
-  const {base}=await api('so/reserve',{method:'POST',body:JSON.stringify({n:10+plan.groups.length,b2bMax:(D.so||{}).b2bMax||0})});
+  const {base}=await api('so/reserve',{method:'POST',body:JSON.stringify({n:plan.span,b2bMax:(D.so||{}).b2bMax||0})});
   const r=plan.build(base);if(!r.orders){alert('No SO reaches '+SO_MIN+' units: '+soNote(r));return}
   if(allocId)await api('allocs/'+allocId+'/so',{method:'PUT',body:JSON.stringify({rows:r.csv})});
   downloadCsv(r.csv,name+'_SO.csv');toast(soNote(r))}catch(e){alert('Download SO failed: '+e.message)}}
