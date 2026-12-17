@@ -113,7 +113,7 @@ async function api(request, env, path) {
   let mm = path.match(/^\/api\/allocs\/([a-z0-9]+)$/);
   if (mm && ID_RE.test(mm[1])) {
     if (m === "GET") { const v = await env.TW.get("alloc:" + mm[1], { type: "json" }); return v ? json(v) : json({ error: "not found (expired?)" }, 404); }
-    if (m === "DELETE") { await env.TW.delete("alloc:" + mm[1]); return json({ ok: true }); }
+    if (m === "DELETE") { await env.TW.delete("alloc:" + mm[1]); await env.TW.delete("so:" + mm[1]); return json({ ok: true }); }
   }
   // ---- store rules (from merchandiser remarks)
   if (path === "/api/rules" && m === "GET") return json(await listAll(env, "rule:"));
@@ -136,6 +136,26 @@ async function api(request, env, path) {
   }
   mm = path.match(/^\/api\/rules\/([a-z0-9]+)$/);
   if (mm && ID_RE.test(mm[1]) && m === "DELETE") { await env.TW.delete("rule:" + mm[1]); return json({ ok: true }); }
+  // ---- SO numbers (Download SO): reserve n numbers above max(B2B max at the last refresh, everything issued before)
+  if (path === "/api/so/reserve" && m === "POST") {
+    const b = await readBody(request), n = parseInt(b.n, 10), b2b = parseInt(b.b2bMax, 10) || 0;
+    if (!(n > 0 && n <= 200)) return json({ error: "n must be 1-200" }, 400);
+    const reg = JSON.parse((await env.TW.get("so:register")) || "{}"), base = Math.max(b2b, +reg.max || 0);
+    if (base + n > 99999) return json({ error: "5-digit SO numbers exhausted" }, 409);
+    await env.TW.put("so:register", JSON.stringify({ max: base + n, at: Date.now(), by: who || "" }));
+    return json({ base });
+  }
+  // SO file of a saved allocation: issued once, re-downloads give the same codes; expires with the allocation
+  mm = path.match(/^\/api\/allocs\/([a-z0-9]+)\/so$/);
+  if (mm && ID_RE.test(mm[1]) && m === "GET") { const v = await env.TW.get("so:" + mm[1]); return v ? json(JSON.parse(v)) : json({ error: "none" }, 404); }
+  if (mm && ID_RE.test(mm[1]) && m === "PUT") {
+    if (!(await env.TW.get("alloc:" + mm[1]))) return json({ error: "allocation not found" }, 404);
+    if (await env.TW.get("so:" + mm[1])) return json({ error: "SO already issued" }, 409);
+    const b = await readBody(request);
+    if (!Array.isArray(b.rows) || !b.rows.length) return json({ error: "rows required" }, 400);
+    await env.TW.put("so:" + mm[1], JSON.stringify({ rows: b.rows, at: Date.now(), by: who || "" }), { expirationTtl: ALLOC_TTL });
+    return json({ ok: true });
+  }
   return json({ error: "not found" }, 404);
 }
 
