@@ -7,6 +7,7 @@ Benchmarks
   colour mix     the store's cluster 90-day offline sales share by colour (no colour ideal is maintained)
   price mix      the store's own 90-day sales share by MRP band
   size curve     the store's 90-day category size sales share
+  fit / collar / material   the store's weighted sales share by product FIT / COLLAR_NEW / MATERIAL_NEW (as sleeve)
 "Actual" is always the share of current store stock (on hand + JIT).
 Every sales share is weighted: 50% last-30-day share + 30% last-15-day + 20% last-7-day (wshare).
 Price bands exist twice: on MRP ("band") and on ASP = 90-day offline revenue / units ("bandAsp").
@@ -68,6 +69,11 @@ def wshare(g, key):
     return {k: v / wt for k, v in out.items()} if wt else {}
 
 
+def _key(v):
+    s = "" if v is None or (isinstance(v, float) and np.isnan(v)) or str(v) in ("None", "nan", "NaT") else str(v)
+    return s or "Unknown"
+
+
 def _share(d):
     t = sum(d.values())
     return {k: v / t for k, v in d.items()} if t > 0 else {}
@@ -78,6 +84,9 @@ def build(stores, store_sku, products, ideal_mix, size_sales):
     p_cat, p_mix = prod["CATEGORY"].to_dict(), prod["MIX_KEY"].to_dict()
     p_col, p_band = prod["COLOUR"].to_dict(), prod["PRICE_BAND"].to_dict()
     p_aband, p_slv = prod["ASP_BAND"].to_dict(), prod["SLEEVE"].to_dict()
+    # fit / collar / material keys = the raw product value as the page has it per SKU (blank -> "Unknown")
+    attr = {a: {k: _key(v) for k, v in prod[col].to_dict().items()} if col in prod else {}
+            for a, col in (("FIT", "FIT"), ("COLLAR", "COLLAR_NEW"), ("MATERIAL", "MATERIAL_NEW"))}
 
     ss = store_sku.copy()
     ss["CAT"] = ss["SKU"].map(p_cat)
@@ -85,6 +94,8 @@ def build(stores, store_sku, products, ideal_mix, size_sales):
     ss["STOCK"] = ss["INV"] + ss["JIT"]
     ss["MIX"], ss["COL"], ss["BAND"] = ss["SKU"].map(p_mix), ss["SKU"].map(p_col), ss["SKU"].map(p_band)
     ss["ABAND"], ss["SLV"] = ss["SKU"].map(p_aband), ss["SKU"].map(p_slv)
+    for a, m in attr.items():
+        ss[a] = ss["SKU"].map(m).fillna("Unknown")
     for col in ("L7", "L15", "L30"):
         ss[col] = pd.to_numeric(ss[col], errors="coerce").fillna(0)
     stocked = ss[ss["STOCK"] > 0]
@@ -147,6 +158,9 @@ def build(stores, store_sku, products, ideal_mix, size_sales):
         band_s = wshare(sg, "BAND")
         aband_a, aband_s = _share(g.groupby("ABAND")["STOCK"].sum().to_dict()), wshare(sg, "ABAND")
         slv_a, slv_s = _share(g.groupby("SLV")["STOCK"].sum().to_dict()), wshare(sg, "SLV")
+        # fit / collar / material: [weighted sales share, stock share], like sleeve
+        att = {a.lower(): (lambda st, sa: {k: [round(sa.get(k, 0), 3), round(st.get(k, 0), 3)] for k in set(st) | set(sa)})(
+            _share(g.groupby(a)["STOCK"].sum().to_dict()) if len(g) else {}, wshare(sg, a)) for a in attr}
         sz_inv = np.sum([_arr(v) for v in g["SZ"]], axis=0) if len(g) else np.zeros(10)
         sz_sale = size_sale.get(key, np.zeros(10))
         tgt = _f(r.TARGET_MTD) or _f(r.TARGET_MONTH) * month_frac
@@ -189,6 +203,7 @@ def build(stores, store_sku, products, ideal_mix, size_sales):
             "band": {k: [round(band_s.get(k, 0), 3), round(band_a.get(k, 0), 3)] for k in set(band_s) | set(band_a)},
             "bandAsp": {k: [round(aband_s.get(k, 0), 3), round(aband_a.get(k, 0), 3)] for k in set(aband_s) | set(aband_a)},
             "sleeve": {k: [round(slv_s.get(k, 0), 3), round(slv_a.get(k, 0), 3)] for k in set(slv_s) | set(slv_a)},
+            **att,
             "size": [[round(x / sz_sale.sum(), 3) if sz_sale.sum() else 0 for x in sz_sale],
                      [round(x / sz_inv.sum(), 3) if sz_inv.sum() else 0 for x in sz_inv]],
             "idealCat": round(_f(r.IDEAL_CAT_MIX), 3),
