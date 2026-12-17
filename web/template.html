@@ -684,12 +684,14 @@ const SZ_OF=Object.fromEntries(SZ.map((z,i)=>[SKU_SIZE[z]||z,i]));
 function soTat(now){const t=new Date((now||Date.now())+330*60000),d=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate()+2));
  return String(d.getUTCDate()).padStart(2,'0')+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+d.getUTCFullYear()+' 04:00 PM'}   // today (IST) + 2 days, 16:00
 // rows = allocation CSV lines (header first) -> {groups, build(base)}; build gives the SO rows, dropped SOs and warnings
+// cost per SKU x size slot: sparse uint16 rows [SKU index, 10 size costs] (SKUs with WH stock), unpacked on first use
+let SO_COST_=null;const soCost=k=>{if(!SO_COST_){SO_COST_=new Map();const a=D.so&&D.so.cost?u16(D.so.cost):new Uint16Array(0);for(let i=0;i+11<=a.length;i+=11)SO_COST_.set(a[i],a.subarray(i+1,i+11))}return SO_COST_.get(k)||[]};
 function soPlan(csv){const h=csvSplit(csv[0]),ix=n=>h.indexOf(n),R_=csv.slice(1).map(csvSplit),SO=D.so||{uc:{},cost:[],b2bMax:0},warn={store:new Set(),cost:new Set(),rule:new Set()};
  const agg=new Map();
  for(const c of R_){const bc=+c[ix('BRANCH_CODE')],fac=c[ix('FACILITY')].toUpperCase(),code=c[ix('SKU_CODE')].toUpperCase(),qty=+c[ix('QTY')]||0,pack=c[ix('ITEM_TYPE')]==='PREPACK',
    otype=c[ix('ALLOCATION_TYPE')]==='REPLEN'?'RPL':'FRESH',grp=c[ix('SKU_GROUP')].toUpperCase(),depth=+c[ix('PREPACK_DEPTH')]||0,mrp=+c[ix('MRP')]||0,size=c[ix('SIZE')];
   if(qty<=0)continue;const key=[bc,fac,code,otype].join('|'),o=agg.get(key),un=pack?qty*depth:qty;if(o){o.qty+=qty;o.units+=un;continue}   // a prepack code is Quantity 1 = depth units
-  const k=idx[grp],cr=k!=null?(SO.cost[k]||[]):[];let cost=0;
+  const k=idx[grp],cr=k!=null?soCost(k):[];let cost=0;
   if(pack){const ratio=(D.packs.prepack||{})[String(depth)]||[];cost=sum(ratio.map((u,z)=>u*(cr[z]||0)));if(ratio.some((u,z)=>u&&!cr[z]))warn.cost.add(grp)}
   else{cost=cr[SZ_OF[size]]||0;if(!cost)warn.cost.add(code)}
   agg.set(key,{bc,fac,code,qty,units:un,pack,otype,mrp:pack?mrp*depth:mrp,cost})}
