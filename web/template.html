@@ -155,7 +155,7 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
    <div style="text-align:right;margin:-2px 0 4px"><a href="#" id="wReset">reset to defaults</a></div>
    <details class="wexp"><summary>What are weights? (simple explanation with an example)</summary><div id="wExplain"></div></details>
    <div class="wt" id="wts"></div></details>
-  <div class="filters" style="margin-top:10px"><button class="b p" id="aRun">Run fresh allocation</button><button class="b" id="aCsv" disabled>Download CSV</button><button class="b" id="aSave" disabled>Save allocation</button><span class="hint" id="aPreview"></span></div><div id="aAlert"></div>
+  <div class="filters" style="margin-top:10px"><button class="b p" id="aRun">Run fresh allocation</button><button class="b" id="aCsv" disabled>Download CSV</button><button class="b" id="aSo" disabled title="Unicommerce sale-order upload for this allocation. SO numbers are reserved on every download of an unsaved run; save first to keep the same codes">Download SO</button><button class="b" id="aSave" disabled>Save allocation</button><span class="hint" id="aPreview"></span></div><div id="aAlert"></div>
   <div id="allocSum" style="margin-top:10px"></div><div class="scroll" id="allocTbl"></div></div>
 </section>
 <!-- ================= TAB 3 ================= -->
@@ -658,6 +658,77 @@ function allocCsv(out){
 function downloadCsv(rows,file){const blob=new Blob([rows.join('\n')],{type:'text/csv'}),u=URL.createObjectURL(blob),el=document.createElement('a');
  el.href=u;el.download=file;document.body.appendChild(el);el.click();el.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function downloadAlloc(out,name){downloadCsv(allocCsv(out),name+'_'+new Date().toISOString().slice(0,10)+'.csv')}
+// ---- Download SO: Unicommerce sale-order upload built from the allocation file rows (the merchandising FINAL_OUTPUT SQL).
+// One SO per store x facility x channel x order type; code = LEFT(UC Short Name, 6) + 5-digit number, one number per
+// facility x channel x type group (shared by all stores), numbers above max(B2B max at refresh, topwear register).
+const SO_COLS=['Sales Order Code*','Display Sales Order Code','Notification Email','Notification Mobile','COD*','Channel','Priority','Shipping Address Id',
+ 'Shipping Address Name','Shipping Address Line 1','Shipping Address Line 2','Shipping Address City','Shipping Address State','Shipping Address Country',
+ 'Shipping Address Pincode','Shipping Address Latitude','Shipping Address Longitude','Shipping Address Phone','Billing Address Id','Billing Address Name',
+ 'Billing Address Line 1','Billing Address Line 2','Billing Address City','Billing Address State','Billing Address Country','Billing Address Pincode',
+ 'Billing Address Latitude','Billing Address Longitude','Billing Address Phone','Combination Identifier','Combination Description','Sale Order Item Code*',
+ 'Shipping Method*','Item SKU Code*','Channel Product Id','Item Name','Requires Customization','Gift Wrap','Gift Message*','Selling Price','Discount',
+ 'Shipping Charges','Shipping Method Charges','COD Service Charges','Gift Wrap Charges','Voucher Code','Voucher Value','Store Credit','Packet Number','On Hold',
+ 'Order Date as dd/mm/yyyy hh:MM:ss','Channel Order Processing Date as dd/MM/yyyy hh:mm:ss','Shipping Provider','Tracking Number','Quantity','Quantity In Combo',
+ 'Prepaid Amount','Customer Code','Currency Code','Customer GSTIN','Order Total Shipping Charges','Fulfillment Tat','Shipping Package Type Code','Transaction Id',
+ 'Transaction Date as dd/MM/yyyy hh:mm:ss','Amount Paid','Payment Mode','Transaction Note','Facility Code','Parent Sale Order Code','Item Tag',
+ 'CHANNEL_ORDER_NUMBER','DiscountCode','GiftMessage','Order_Type','SaleInvoicePrefix','ShopifyTags','SnitchOnline','STORE-CODE*'];
+const SO_MIN=15,FAC_NORTH='SAPL-NORTH-TAURU';
+// channel suffix: NORTH all B2B; prepacks always B2B; WH1 fresh / RPL B2C; WH2 fresh B2B, RPL B2C
+const soChan=(fac,pack,otype)=>fac===FAC_NORTH||pack?'_B2B':fac==='SAPL-WH1'?'_B2C':fac==='SAPL-WH2'?(otype==='RPL'?'_B2C':'_B2B'):'';
+// selling price per unit: COCO / COFO cost, FOCO cost x 1.25, Rohtak (199) MRP x 0.83, Sikar (166) MRP x 0.65
+const SO_MRP_RULE={199:[0.83,'Rohtak: MRP − 17%'],166:[0.65,'Sikar: MRP − 35%']};
+function soPrice(bc,storeName,cost,mrp){const r=SO_MRP_RULE[bc];if(r)return {p:mrp*r[0],rule:r[1]};const t=(String(storeName).split('-')[1]||'').trim().toUpperCase();
+ if(t==='FOCO')return {p:cost*1.25,rule:'FOCO: cost + 25%'};if(t==='COCO'||t==='COFO')return {p:cost,rule:t+': cost'};return {p:cost,rule:'cost (no rule for '+(t||'this store')+')',warn:true}}
+const csvSplit=l=>{const o=[];let c='',q=false;for(let i=0;i<l.length;i++){const ch=l[i];if(q){if(ch==='"'){if(l[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===','){o.push(c);c=''}else c+=ch}o.push(c);return o};
+const SZ_OF=Object.fromEntries(SZ.map((z,i)=>[SKU_SIZE[z]||z,i]));
+function soTat(now){const t=new Date((now||Date.now())+330*60000),d=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate()+2));
+ return String(d.getUTCDate()).padStart(2,'0')+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+d.getUTCFullYear()+' 04:00 PM'}   // today (IST) + 2 days, 16:00
+// rows = allocation CSV lines (header first) -> {groups, build(base)}; build gives the SO rows, dropped SOs and warnings
+function soPlan(csv){const h=csvSplit(csv[0]),ix=n=>h.indexOf(n),R_=csv.slice(1).map(csvSplit),SO=D.so||{uc:{},cost:[],b2bMax:0},warn={store:new Set(),cost:new Set(),rule:new Set()};
+ const agg=new Map();
+ for(const c of R_){const bc=+c[ix('BRANCH_CODE')],fac=c[ix('FACILITY')].toUpperCase(),code=c[ix('SKU_CODE')].toUpperCase(),qty=+c[ix('QTY')]||0,pack=c[ix('ITEM_TYPE')]==='PREPACK',
+   otype=c[ix('ALLOCATION_TYPE')]==='REPLEN'?'RPL':'FRESH',grp=c[ix('SKU_GROUP')].toUpperCase(),depth=+c[ix('PREPACK_DEPTH')]||0,mrp=+c[ix('MRP')]||0,size=c[ix('SIZE')];
+  if(qty<=0)continue;const key=[bc,fac,code,otype].join('|'),o=agg.get(key),un=pack?qty*depth:qty;if(o){o.qty+=qty;o.units+=un;continue}   // a prepack code is Quantity 1 = depth units
+  const k=idx[grp],cr=k!=null?(SO.cost[k]||[]):[];let cost=0;
+  if(pack){const ratio=(D.packs.prepack||{})[String(depth)]||[];cost=sum(ratio.map((u,z)=>u*(cr[z]||0)));if(ratio.some((u,z)=>u&&!cr[z]))warn.cost.add(grp)}
+  else{cost=cr[SZ_OF[size]]||0;if(!cost)warn.cost.add(code)}
+  agg.set(key,{bc,fac,code,qty,units:un,pack,otype,mrp:pack?mrp*depth:mrp,cost})}
+ const lines=[...agg.values()];lines.forEach(l=>{l.chan=soChan(l.fac,l.pack,l.otype);l.grp=l.fac+'|'+l.chan+'|'+l.otype});
+ const groups=[...new Set(lines.map(l=>l.grp))].sort();
+ return {groups,n:lines.length,build(base){const num=new Map(groups.map((g,i)=>[g,base+10+i])),tat=soTat(),rows=[];
+  for(const l of lines){const u=SO.uc[l.bc]||null;if(!u){warn.store.add(l.bc)}const uc=u||{},so=String(uc['Short Name']||'').slice(0,6)+String(num.get(l.grp)).padStart(5,'0');
+   const pr=soPrice(l.bc,uc['Store Name']||'',l.cost,l.mrp);if(pr.warn)warn.rule.add(uc['Store Name']||l.bc);
+   const st=String(uc['Shipping Address State']||'').toUpperCase(),prefix=(l.fac===FAC_NORTH&&st==='HARYANA')||((l.fac==='SAPL-WH1'||l.fac==='SAPL-WH2')&&st==='KARNATAKA')?'ST':'WS';
+   rows.push({so,l,pr,v:{'Sales Order Code*':so,'Display Sales Order Code':so,'Notification Email':uc['EMAIL ID']||'','COD*':1,'Channel':(uc.CHANNEL||'')+l.chan,
+    'Shipping Address Id':uc['STORE CODE']||'','Shipping Address Name':uc['Shipping Address Name']||'','Shipping Address Line 1':uc['Shipping Address Line 2']||'',
+    'Shipping Address Line 2':uc['COMPANY NAME']||'','Shipping Address City':uc['Shipping Address City']||'','Shipping Address State':uc['Shipping Address State']||'',
+    'Shipping Address Country':uc['Shipping Address Country']||'','Shipping Address Pincode':uc['Shipping Address Pincode']||'','Shipping Address Phone':uc['Shipping Address Phone']||'',
+    'Billing Address Id':uc['Billing Address Id']||'','Billing Address Name':uc['Billing Address Name']||'','Billing Address Line 1':uc['Billing Address Line 1']||'',
+    'Billing Address Line 2':uc['Billing Address Line 2']||'','Billing Address City':uc['Billing Address City']||'','Billing Address State':uc['Billing Address State']||'',
+    'Billing Address Country':'IN','Billing Address Pincode':uc['Billing Address Pincode']||'','Billing Address Phone':uc['Billing Address Phone']||'',
+    'Shipping Method*':'STD','Item SKU Code*':l.code,'Selling Price':Math.round(pr.p*100)/100,'Discount':0,'Shipping Charges':0,'Quantity':l.qty,'Fulfillment Tat':tat,
+    'Facility Code':l.fac,'Parent Sale Order Code':so,'DiscountCode':uc.DISCOUNTCODE||'','GiftMessage':uc['ACC CODE']||'','Order_Type':l.otype,'SaleInvoicePrefix':prefix,'STORE-CODE*':l.bc}})}
+  // item sequence per SO by SKU, store, facility (the SQL's ROW_NUMBER); SOs under 15 units are dropped (SO_FILTER)
+  const bySo=new Map();rows.forEach(r=>{if(!bySo.has(r.so))bySo.set(r.so,[]);bySo.get(r.so).push(r)});const keep=[],dropped=[];
+  for(const [so,rs] of bySo){rs.sort((p,q)=>p.l.code<q.l.code?-1:p.l.code>q.l.code?1:p.l.bc-q.l.bc||(p.l.fac<q.l.fac?-1:1));rs.forEach((r,i)=>r.v['Sale Order Item Code*']=so+(i+1));
+   const t=sum(rs.map(r=>r.l.units));if(t>=SO_MIN)keep.push(...rs);   // 15 units, packs at their depth (as the engine's store x WH minimum)
+   else dropped.push({so,bc:rs[0].l.bc,fac:rs[0].l.fac,qty:t})}
+  keep.sort((p,q)=>p.l.bc-q.l.bc||(p.l.fac<q.l.fac?-1:p.l.fac>q.l.fac?1:0));
+  const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  return {csv:[SO_COLS.map(q).join(','),...keep.map(r=>SO_COLS.map(c=>q(r.v[c])).join(','))],orders:new Set(keep.map(r=>r.so)).size,units:sum(keep.map(r=>r.l.units)),qty:sum(keep.map(r=>r.l.qty)),
+   dropped,top:base+10+groups.length-1,warn:{store:[...warn.store],cost:[...warn.cost],rule:[...warn.rule]}}}}}
+function soNote(r){const w=r.warn,parts=[`${r.orders} sale orders · ${f0(r.units)} units`];
+ if(r.dropped.length)parts.push(`${r.dropped.length} SO under ${SO_MIN} units left out (${r.dropped.slice(0,4).map(d=>shortName(bcName(d.bc))+' '+d.fac.replace('SAPL-','')+' '+d.qty+'u').join(', ')}${r.dropped.length>4?' …':''})`);
+ if(w.store.length)parts.push(`no UC store row for ${w.store.join(', ')}`);if(w.cost.length)parts.push(`${w.cost.length} item${w.cost.length>1?'s':''} without cost price (${w.cost.slice(0,3).join(', ')}${w.cost.length>3?' …':''})`);
+ if(w.rule.length)parts.push(`no price rule for ${w.rule.slice(0,3).join(', ')}: cost used`);return parts.join(' · ')}
+// csv = allocation file rows; allocId = saved allocation (its SO file is issued once and reused)
+async function downloadSO(csv,name,allocId){try{
+  if(allocId){try{const ex=await api('allocs/'+allocId+'/so');downloadCsv(ex.rows,name+'_SO.csv');toast('SO file re-downloaded (same codes as issued '+new Date(ex.at).toLocaleDateString()+')');return}catch(e){if(!/none/.test(e.message))throw e}}
+  const plan=soPlan(csv);if(!plan.n){alert('Nothing to put in an SO file.');return}
+  const {base}=await api('so/reserve',{method:'POST',body:JSON.stringify({n:10+plan.groups.length,b2bMax:(D.so||{}).b2bMax||0})});
+  const r=plan.build(base);if(!r.orders){alert('No SO reaches '+SO_MIN+' units: '+soNote(r));return}
+  if(allocId)await api('allocs/'+allocId+'/so',{method:'PUT',body:JSON.stringify({rows:r.csv})});
+  downloadCsv(r.csv,name+'_SO.csv');toast(soNote(r))}catch(e){alert('Download SO failed: '+e.message)}}
 const PACK_RULES=`<b>FRESH</b> (store doesn't carry the SKU): exactly <b>2 prepacks</b> when the zone has 2 coded packs on hand, <b>plus 1 loose XS and 1 loose XXL</b> when the pack has no XS / XXL (if the WH has no loose XS / XXL, no line is sent)
  (e.g. 2 × S1 M2 L2 XL1 + XS1 + XXL1 = 14 units); otherwise one complete loose size set <b>XS1 S2 M3 L3 XL2 XXL1</b> (12 units, every size must be there, never a partial set; plus styles 3XL–6XL, at least 3 of 4).
  <b>REPLEN</b> (store carries it; same rules as Store_Replen): only when the SKU's sell-through beats the store-category average or it is a core SKU (SRU_RPL_2), and it is not on the exclusion list or a discounted SKU (exclusions apply to replen only).
@@ -895,7 +966,7 @@ function renderPlacement(){
   <select id="pClus"><option value="">All clusters</option>${[...new Set(S.map(s=>s[6]))].sort().map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select>
   <label title="After every store has taken its normal share, send the remaining WH stock of these SKUs to the best stores in scope, ignoring the fill ceiling. Prepacks = sealed packs only (loose stays in the WH); All = prepacks first, then loose. Pack rules and the DOI cap still apply. Lines are tagged EXHAUST_PASS in the download">Exhaust stock <select id="pExh"><option value="" ${!PEXH?'selected':''}>None</option><option value="prepacks" ${PEXH==='prepacks'?'selected':''}>Exhaust prepacks</option><option value="all" ${PEXH==='all'?'selected':''}>Exhaust all</option></select></label>
   <label title="A store must get at least ${MIN_SW()} units from a warehouse in this file, otherwise its lines from that warehouse are dropped (an order that small is not fulfilled) and the stock goes to other stores. For a single SKU most stores get 6-12 units, so add more SKUs to the allocation or untick to see every store."><input type="checkbox" id="pMin" ${PMIN?'checked':''}> Min ${MIN_SW()} units / store / WH</label>
-  <button class="b" id="pCsv">Download allocation</button><button class="b p" id="pSave">Save allocation</button></div></div>
+  <button class="b" id="pCsv">Download allocation</button><button class="b" id="pSo" title="Unicommerce sale-order upload for this allocation. SO numbers are reserved on every download of an unsaved run; save first to keep the same codes">Download SO</button><button class="b p" id="pSave">Save allocation</button></div></div>
   <div class="basket" style="margin:8px 0"><b>SKUs in this allocation:</b>${BASKET.length?BASKET.map(s=>`<span class="item"><a href="#" onclick="${/^PP/i.test(s)?`doSearch('${s}')`:`showSku('${s}')`};return false">${s}</a><button title="Remove" onclick="basketToggle('${s}')">×</button></span>`).join('')+
    `<a href="#" onclick="BASKET=[];LS.set('tw_basket',[]);FAMV?showSku(K[CUR][0],true,null,FAMV):(renderPlacement(),document.getElementById('addAlloc').outerHTML=addBtn(CUR),wireAdd());return false" class="mut">clear all</a>`
    :FAMV?`<span class="mut">all ${(FAM.get(FAMV)||[]).length} colours of style ${esc(FAMV)} (nothing in the basket yet).</span>`:`<span class="mut">only ${K[CUR][0]}. Use "+ Add to allocation" on several SKUs to allocate them together.</span>`}</div>
@@ -919,6 +990,7 @@ function renderPlacement(){
   ${!out.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no WH stock, no projected demand, every store is full (fill ceiling) or no store matches the mode / filters.</div>':''}`;
  document.getElementById('pTbl').innerHTML=out.length?allocTable(out):'';sortable(document.getElementById('pTbl'));wireAllocFilters(document.getElementById('pTbl'));
  document.getElementById('pCsv').onclick=()=>downloadAlloc(out,'topwear_basket_allocation');
+ document.getElementById('pSo').onclick=()=>downloadSO(allocCsv(out),'topwear_basket_'+istDate());
  document.getElementById('pSave').onclick=()=>openSave(out,'placement');
 }
 
@@ -1171,8 +1243,8 @@ wInputs();wExplain();document.getElementById('wReset').onclick=e=>{e.preventDefa
 document.getElementById('aCover').value=D.alloc.days_cover;
 const cfgNow=()=>({cover:+document.getElementById('aCover').value||D.alloc.days_cover,fill:D.alloc.fill_ceiling,fillHot:D.alloc.fill_ceiling_hot||D.alloc.fill_ceiling});
 document.getElementById('aCover').onchange=()=>{if(CUR!==null)renderPlacement()};
-const R={scope:'filtered',store:'',clusters:new Set(),units:'auto',mkind:'units',min:'',max:120,fill:110,cat:'both',share:'prop',force:false,forceRoom:false,
- per:'same',order:'best',planOpen:false};
+const R={scope:'filtered',store:'',clusters:new Set(),units:'auto',mkind:'units',min:'',max:120,fill:110,cat:'both',share:'all',force:false,forceRoom:false,
+ per:'same',order:'even',planOpen:false};
 // Store plan (fresh run): per-store units / styles and depth overrides, and a store priority order (drag to change)
 const PLAN=new Map();let PRIO=null;                // PLAN: si -> {u: units or styles, d: depth}; PRIO: custom order of si (null = default)
 const storeDepth=si=>{const cs=R.cat==='both'?[0,1]:[+R.cat],ds=cs.map(c=>(D.health[si][c]||{}).depth).filter(x=>x>0);return ds.length?Math.round(sum(ds)/ds.length):12};
@@ -1367,7 +1439,7 @@ document.getElementById('aRun').onclick=()=>{
   use=exh?sts:per.filter(x=>sum(x[1].cats)>0).map(x=>x[0]),ks=poolSkus();
  const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,newFirst:true,budget:m,spill:R.share==='all'&&R.cat==='both'?[0,1]:null,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol}):[];
  if(out.length){const ag=k=>{const d=daysSince(K[k][29]);return d<0?1e4:d};out.sort((p,q)=>ag(p.k)-ag(q.k))}   // newest WH inward first
- LAST=out;LASTPER=per;RAN=true;renderAlloc(out,ks,sts,per,performance.now()-t0);document.getElementById('aCsv').disabled=!out.length;document.getElementById('aSave').disabled=!out.length;
+ LAST=out;LASTPER=per;RAN=true;renderAlloc(out,ks,sts,per,performance.now()-t0);document.getElementById('aCsv').disabled=!out.length;document.getElementById('aSo').disabled=!out.length;document.getElementById('aSave').disabled=!out.length;
 };
 // ---- Allocation summary (run result + saved allocations): mix of what was sent, and how much each store's gaps closed.
 // Gap = benchmark share − stock share (pp), stock share after = (share × stock + units added) ÷ (stock + units of the category).
@@ -1386,9 +1458,9 @@ function budgetUse(out,si,b){const u=sum(out.filter(r=>r.si===si).map(r=>r.units
  return {u,t,st,main,lbl,tip}}
 const useCell=x=>x?`<span class="fillbar"><i style="width:${Math.min(100,x.u/x.t*100)}%"></i></span>${f0(x.u)} / ${f0(x.t)} <span class="chip ${x.st==='full'?'st3':x.st==='part'?'st2':'st0'}" title="${esc(x.tip)}">${x.st==='full'?'Full':x.st==='part'?'Partial':'None'}</span>${x.main?` <span class="chip" title="${esc(x.tip)}">${esc(x.lbl)}</span>`:''}`:'<span class="mut">–</span>';
 function summaryData(out,per){
- const add=(o,k,u)=>{if(k!=null&&k!=='')o[k]=(o[k]||0)+u},T={units:0,pp:0,packs:0},fac={},meta={},col={},band={},ev=[0,0,0,0],size=Array(10).fill(0);
+ const add=(o,k,u)=>{if(k!=null&&k!=='')o[k]=(o[k]||0)+u},T={units:0,pp:0,packs:0},fac={},meta={},col={},band={},fit={},collar={},material={},ev=[0,0,0,0],size=Array(10).fill(0);
  const FS=facSplit(out);out.forEach((r,i)=>{T.units+=r.units;if(r.packType==='PREPACK'){T.pp+=r.units;T.packs+=r.packs||0}
-  FS[i].forEach(e=>add(fac,e.fac,e.units));add(meta,W[K[r.k][27]]||'–',r.units);add(col,W[K[r.k][10]]||'–',r.units);add(band,bandOf(r.k)||'–',r.units);
+  FS[i].forEach(e=>add(fac,e.fac,e.units));add(meta,W[K[r.k][27]]||'–',r.units);add(col,W[K[r.k][10]]||'–',r.units);add(band,bandOf(r.k)||'–',r.units);add(fit,attrKey(r.k,5),r.units);add(collar,attrKey(r.k,4),r.units);add(material,attrKey(r.k,6),r.units);
   ev[r.f.ev||0]+=r.units;r.split.forEach((u,z)=>size[z]+=u||0)});
  const by=new Map();out.forEach(r=>{const key=r.si*2+K[r.k][1];if(!by.has(key))by.set(key,[]);by.get(key).push(r)});
  const st=new Map();
@@ -1408,7 +1480,7 @@ function summaryData(out,per){
   gaps:o.gaps.sort((p,q)=>(q[2]-Math.abs(q[3]))-(p[2]-Math.abs(p[3]))).slice(0,4)})).sort((p,q)=>q.units-p.units);
  const other=per?sum(per.map(x=>x[1].other?x[1].other.kept:0)):0;
  return {v:1,units:T.units,lines:out.length,styles:new Set(out.map(r=>famOf(r.k))).size,skus:new Set(out.map(r=>r.k)).size,stores:st.size,
-  pp:T.pp,packs:T.packs,other,fac,meta,col,band,ev,size,storeRows:stores,
+  pp:T.pp,packs:T.packs,other,fac,meta,col,band,fit,collar,material,ev,size,storeRows:stores,
   bud:per?(()=>{const xs=per.map(([si,b])=>budgetUse(out,si,b)).filter(Boolean);return {t:sum(xs.map(x=>x.t)),u:sum(xs.map(x=>x.u)),full:xs.filter(x=>x.st==='full').length,part:xs.filter(x=>x.st==='part').length,none:xs.filter(x=>x.st==='none').length}})():null}}
 const SI_OF=new Map(S.map((s,i)=>[s[0],i]));
 function hbars(obj,label,tot,keys,max=8,tip=''){const ks=(keys||Object.keys(obj).sort((p,q)=>obj[q]-obj[p])).filter(x=>obj[x]>0),top=ks.slice(0,max),rest=sum(ks.slice(max).map(x=>obj[x]));
@@ -1421,7 +1493,7 @@ function summaryHtml(d,open){if(!d||!d.units)return '';const u=d.units,szk=SZ.fi
  <div><b>${f0(d.stores)}</b><span>stores</span></div>
  ${d.bud&&d.bud.t?`<div title="Units sent ÷ the store budgets. Full ≥ 95% · ${d.bud.full} full · ${d.bud.part} partial · ${d.bud.none} none (reasons per store in Budget per store)"><b class="${d.bud.u/d.bud.t<.9?'warn':''}">${pc(d.bud.u/d.bud.t)}</b><span>budget used · ${d.bud.full} full · ${d.bud.part} partial · ${d.bud.none} none</span></div>`:''}<div title="Prepack units ÷ all units"><b>${pc(d.pp/u)}</b><span>prepack units · ${f0(d.packs)} packs</span></div>
  ${d.other?`<div title="Store room left for other apparel categories that are short (Budget share: Proportional)"><b>${f0(d.other)}</b><span>kept for other categories</span></div>`:''}</div>
- <div class="sgrid">${hbars(d.fac,'Facility',u)}${hbars(szo,'Sizes',u,szk,10)}${hbars(d.meta,'Meta',u)}${hbars(d.col,'Colour',u)}${hbars(d.band,'Price band',u,(D.bands||[]).filter(b=>d.band[b]),10)}
+ <div class="sgrid">${hbars(d.fac,'Facility',u)}${hbars(szo,'Sizes',u,szk,10)}${hbars(d.meta,'Meta',u)}${hbars(d.col,'Colour',u)}${hbars(d.band,'Price band',u,(D.bands||[]).filter(b=>d.band[b]),10)}${hbars(d.fit||{},'Fit',u)}${hbars(d.collar||{},'Collar',u)}${hbars(d.material||{},'Material',u)}
  ${hbars(evo,'Evidence',u,EVTXT,4,'How much sales history backs the demand projection of the lines')}</div></details>
  <details style="margin-top:8px"><summary class="mut" style="cursor:pointer">Gap closer by store (${d.storeRows.length})</summary><div class="scroll" style="max-height:360px"><table class="mini2"><thead><tr>
  <th>Store</th><th class="n">Units</th><th title="Category fill after JIT + IST, before → after this allocation (bar = after, line = 100%)">Fill before → after</th><th title="Biggest gaps this allocation closed at the store: gap before → after (pp). Gap = benchmark share − stock share">Gaps closed (pp)</th></tr></thead><tbody>
@@ -1461,6 +1533,7 @@ function renderAlloc(out,ks,sts,per,ms){
  el.innerHTML=(out.length>2000?'<div class="hint">Showing the top 2,000 of '+f0(out.length)+' lines (the CSV has all of them).</div>':'')+(out.length?allocTable(out,2000):'');sortable(el);wireAllocFilters(el);
 }
 document.getElementById('aCsv').onclick=()=>downloadAlloc(LAST,'topwear_fresh_allocation');
+document.getElementById('aSo').onclick=()=>downloadSO(allocCsv(LAST),'topwear_fresh_'+istDate());
 document.getElementById('aSave').onclick=()=>openSave(LAST,'fresh run');
 
 // ---------------------------------------------------------------- TAB 3 nudges
@@ -1638,8 +1711,9 @@ function renderSaved(){const el=document.getElementById('savedList');if(!el)retu
   <td class="n">${m.stores}</td><td class="n">${m.skus}</td><td class="n">${f0(m.units)}</td>${trackOn()?`<td>${(b=>b?stChip(LAB_I[b.s.label]||0)+(b.s.verified?'':` <span class="chip nver" title="Only ${b.s.pct}% of rows found in B2B">not matched</span>`):stChip(0))(b2bOf(x.id))}</td>`:''}
   <td class="n" title="${trackOn()?'Units sold since inward':'Units sold since the allocation date'} / units sent">${f0(u||0)} / ${f0(m.units)}</td>
   <td>${esc(m.by||'')}</td><td class="n mut">${left==null?'':left+'d'}</td>
-  <td style="white-space:nowrap"><button class="b sm" onclick="redownload('${x.id}')">Download</button> <button class="b sm p" onclick="openSaved('${x.id}')">Analyse</button> <button class="b sm" title="Delete now" onclick="delSaved('${x.id}')">×</button></td></tr>${ex&&so.length?soRow(x,so):''}`}).join('')}</tbody></table>`;
+  <td style="white-space:nowrap"><button class="b sm" onclick="redownload('${x.id}')">Download</button> <button class="b sm" title="Unicommerce sale-order upload; issued once, re-downloads give the same SO codes" onclick="redownloadSO('${x.id}')">SO</button> <button class="b sm p" onclick="openSaved('${x.id}')">Analyse</button> <button class="b sm" title="Delete now" onclick="delSaved('${x.id}')">×</button></td></tr>${ex&&so.length?soRow(x,so):''}`}).join('')}</tbody></table>`;
  sortable(el)}
+async function redownloadSO(id){try{const a=await getAlloc(id);await downloadSO(a.csv,a.meta.name,id)}catch(e){alert('Download SO failed: '+e.message)}}
 async function redownload(id){try{const a=await getAlloc(id);downloadCsv(a.csv,a.meta.name+'.csv')}catch(e){alert('Download failed: '+e.message)}}
 async function delSaved(id){const x=SAVED.find(y=>y.id===id);if(!confirm('Delete "'+(x?x.meta.name:id)+'" now? Its blocked stock is released. Store rules made from its remarks are kept.'))return;
  try{await api('allocs/'+id,{method:'DELETE'});await loadReserved();SAVED=SAVED.filter(y=>y.id!==id);CACHE.delete(id);if(SEL===id){SEL=null;document.getElementById('savedDetail').innerHTML=''}renderSaved()}catch(e){alert('Delete failed: '+e.message)}}
@@ -1749,7 +1823,7 @@ async function openSaved(id){SEL=id.split('~')[0];renderSaved();const el=documen
  const noPerf=!perfOf(id),tooNew=!P.asOf||a.meta.date>P.asOf;
  el.innerHTML=`<div class="card"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">${esc(a.meta.name)}</h2>
   <span class="mut">${esc(a.meta.date)} · ${esc(a.meta.by||'')} · sales to ${esc(P.asOf||'–')} (${P.days} day${P.days===1?'':'s'})</span>
-  <span><button class="b" onclick="redownload('${id.split('~')[0]}')">Download</button> <button class="b" onclick="SEL=null;renderSaved();document.getElementById('savedDetail').innerHTML=''">Close</button></span></div>${a.soHead||''}
+  <span><button class="b" onclick="redownload('${id.split('~')[0]}')">Download</button> <button class="b" title="Unicommerce sale-order upload; issued once, re-downloads give the same SO codes" onclick="redownloadSO('${id.split('~')[0]}')">Download SO</button> <button class="b" onclick="SEL=null;renderSaved();document.getElementById('savedDetail').innerHTML=''">Close</button></span></div>${a.soHead||''}
   <div style="margin:8px 0 4px">${radio('svtab',[['perf','Performance','Order tracking and sales vs projection'],['sum','Summary','What was sent (facility, sizes, meta, colour, price, evidence) and the gaps it closed per store'],['more','Breakdown','By SKU, by evidence, lines below / above projection'],['lines','Lines & remarks','Every line; add a remark to make a store rule']],SV_TAB)}</div>
   <div data-sv="perf">${trackCard(a,id,P)}<div id="perfBox"${P.tracked&&!(perfOk(id)&&P.lines.some(l=>l.measured))?' style="display:none"':''}>
   ${tooNew?'<div class="hint" style="margin-top:6px">Saved today: sales are counted from the next refresh (every 2 hours, data up to yesterday).</div>':noPerf?'<div class="hint" style="margin-top:6px">No offline sales of these SKUs at these stores since the allocation date (as of the last refresh).</div>':''}
@@ -1780,7 +1854,7 @@ function savedSummary(a){let d=a.cfg&&a.cfg.sum;
  if(!d){const L=a.lines||[],o=k=>{const m={};L.forEach(l=>{const x=l[k]||'–';m[x]=(m[x]||0)+l.units});return m},size=Array(10).fill(0),ev=[0,0,0,0];
   L.forEach(l=>{(l.sizes||[]).forEach((u,z)=>size[z]+=u||0);ev[l.ev||0]+=l.units});const pp=L.filter(l=>l.pack==='PREPACK');
   d={units:sum(L.map(l=>l.units)),lines:L.length,styles:new Set(L.map(l=>String(l.sku).split('-')[0])).size,skus:new Set(L.map(l=>l.sku)).size,stores:new Set(L.map(l=>l.bc)).size,
-   pp:sum(pp.map(l=>l.units)),packs:sum(pp.map(l=>(l.codes||[]).length)),other:0,fac:{},meta:o('meta'),col:o('colour'),band:o('band'),ev,size,storeRows:[]}}
+   pp:sum(pp.map(l=>l.units)),packs:sum(pp.map(l=>(l.codes||[]).length)),other:0,fac:{},meta:o('meta'),col:o('colour'),band:o('band'),fit:o('fit'),collar:o('collar'),material:o('material'),ev,size,storeRows:[]}}
  const h=summaryHtml(d,true);return h?h+(d.storeRows.length?'':'<div class="hint" style="margin-top:6px">Saved before the gap closer existed: store gaps were not recorded.</div>'):'<div class="mut">No lines.</div>'}
 function linesTable(L,id){return `<table class="mini2"><thead><tr><th>Store</th><th>SKU</th><th>Category</th><th>Type</th>${trackOn()?'<th title="B2B status of this line (lowest stage of its size / pack rows)">Status</th><th title="Inward date at the store; sales are counted from this day">Inwarded</th>':''}<th>Design / meta</th><th>Colour</th><th>Sleeve</th><th class="n">Sent</th><th class="n">Sold</th><th class="n">Projected</th><th class="n">Actual vs proj.</th><th>Evidence</th><th>Remarks / rules</th></tr></thead><tbody>${
  L.map((l,i)=>`<tr data-i="${i}"><td>${esc(l.store)}</td><td><b>${kOf(l.sku)>=0?`<a href="#" class="skuhov" data-k="${kOf(l.sku)}" onclick="showSku('${esc(l.sku)}');return false">${esc(l.sku)}</a>`:esc(l.sku)}</b></td><td>${esc(l.cat||'')}</td><td>${l.type}</td>${trackOn()?`<td>${STG[l.st||0]}</td><td class="mut">${l.inw!=null?esc(addDays(CACHE.get(id).meta.date,l.inw)):'–'}</td>`:''}<td>${esc(l.design)}${l.meta&&l.meta!==l.design?' <span class="mut">'+esc(l.meta)+'</span>':''}</td><td>${esc(l.colour)}</td><td>${esc(l.sleeve)}</td>
