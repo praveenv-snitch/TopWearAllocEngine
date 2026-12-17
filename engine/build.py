@@ -18,7 +18,7 @@ import pytz
 from engine import config as C, demand, embeddings, health, similarity
 
 DATASETS = ["products", "store_sku", "stores", "ideal_mix", "size_sales", "b2b", "fresh_pool", "pp_codes", "fac_stock",
-            "replen_inputs", "cat_delta"]
+            "replen_inputs", "cat_delta", "so_uc", "so_cost", "so_b2b_max"]
 TEMPLATE = Path(__file__).resolve().parent.parent / "web" / "template.html"
 IMG_PREFIX = "https://cdn.shopify.com/s/files/1/0420/7073/7058/files/"
 
@@ -33,6 +33,31 @@ def _f0(v):
         return 0.0 if v != v else v
     except (TypeError, ValueError):
         return 0.0
+
+
+SO_UC_COLS = ["STORE CODE", "Store Name", "Short Name", "CHANNEL", "EMAIL ID", "COMPANY NAME", "ACC CODE", "DISCOUNTCODE",
+              "Shipping Address Name", "Shipping Address Line 2", "Shipping Address City", "Shipping Address State",
+              "Shipping Address Country", "Shipping Address Pincode", "Shipping Address Phone", "Billing Address Id",
+              "Billing Address Name", "Billing Address Line 1", "Billing Address Line 2", "Billing Address City",
+              "Billing Address State", "Billing Address Pincode", "Billing Address Phone"]
+SO_SIZE_CODE = {"3XL": "XXXL"}          # size suffix of item codes, as SKU_SIZE on the page
+
+
+def _so_ref(d, sku_groups, bcs):
+    """Download SO inputs: UC store rows (in-scope stores), cost price per SKU x size slot, B2B max SO number."""
+    uc = {}
+    for r in d.get("so_uc", pd.DataFrame()).to_dict("records"):
+        try:
+            bc = int(float(_s(r.get("STORE CODE"))))
+        except ValueError:
+            continue
+        if bc in bcs and bc not in uc:
+            uc[bc] = {c: _s(r.get(c)).strip() for c in SO_UC_COLS}
+    cm = {str(r.CODE): float(r.COST_PRICE) for r in d.get("so_cost", pd.DataFrame(columns=["CODE", "COST_PRICE"])).itertuples()}
+    cost = [[round(cm.get(f"{g}-{SO_SIZE_CODE.get(z, z)}".upper(), 0.0), 2) for z in C.SIZES] for g in sku_groups]
+    mx = d.get("so_b2b_max", pd.DataFrame())
+    b2b = int(_f0(mx.iloc[0, 0])) if len(mx) else 0
+    return {"uc": uc, "cost": cost, "b2bMax": b2b}
 
 
 def _poc(v):
@@ -403,6 +428,7 @@ def main():
             oc_by.setdefault(int(r.BC), []).append([oc_names.index(r.CATEGORY), round(_f0(r.IDEAL_MIX) * 10000),
                                                     round(_f0(r.SALES_MIX) * 10000), round(_f0(r.NET_IST))])
     store_out, health_out, other_out = [], [], []
+    so_ref = _so_ref(d, [k[0] for k in skus], set(int(b) for b in store_rows["BC"]))
     for i, r in store_rows.iterrows():
         store_out.append([int(r.BC), _s(r.STORE_NAME), _s(r.STORE_TYPE), _s(r.STATE), _s(r.CITY),
                           _s(r.ZONE) or "UNMAPPED", _s(r.CLUSTER) or "UNMAPPED", _s(r.CITY_CLUSTER),
@@ -425,7 +451,7 @@ def main():
         "calib": calib, "mixKeys": mix_keys, "palette": palette, "bands": bands,
         "weights": C.ALLOC_DEFAULT_WEIGHTS, "alloc": C.ALLOC, "rosMax": demand.ROS_MAX,
         "newDays": C.NEW_SKU_DAYS, "nudgeDays": C.NUDGE_DAYS, "freshDays": C.FRESH_DAYS,
-        "words": list(words), "stores": store_out, "health": health_out, "otherCats": other_out, "otherCatNames": oc_names, "skus": skus, "nb": nb_out, "nbVis": nb_vis, "nbMeta": nb_meta, "nbW": NB_W,
+        "words": list(words), "stores": store_out, "health": health_out, "otherCats": other_out, "otherCatNames": oc_names, "so": so_ref, "skus": skus, "nb": nb_out, "nbVis": nb_vis, "nbMeta": nb_meta, "nbW": NB_W,
         "packs": C.PACKS, "pool": {str(k): v for k, v in pool.items()}, "ppCodes": {str(k): v for k, v in used.items()},
         "fresh": C.FRESH_RUN, "replen": replen_pl, "replenCfg": C.REPLEN, "repeat": repeat_b64, "facStock": fac_stock, "ppFac": pp_fac, "calibPct": C.SIM["calibration_percentile"], "stock": stock_b64, "stockW": 20, "sentRows": sent_b64, "skuStr": sku_str_b64,
         "nStores": len(st_bc),
