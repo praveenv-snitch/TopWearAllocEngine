@@ -175,14 +175,17 @@ export default {
       try { return await api(request, env, url.pathname); }
       catch (e) { return json({ error: "server error: " + e.message }, 500); }
     }
+    const head = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
+    // the build publishes the page gzip-compressed (index.html.gz, KV holds 25 MiB per value): sent as-is with
+    // Content-Encoding gzip (encodeBody "manual" = do not compress again); the plain key is the fallback
+    const gz = await env.TW.get("index.html.gz", { type: "stream" });
+    if (gz) return new Response(gz, { headers: { ...head, "Content-Encoding": "gzip" }, encodeBody: "manual" });
     const html = await env.TW.get("index.html", { type: "stream" });
     if (!html) {
       return new Response("Not published yet - run the GitHub Action (TopWear refresh).",
         { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
-    return new Response(html, {
-      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" },
-    });
+    return new Response(html, { headers: head });
   },
 
   async scheduled(event, env, ctx) {
