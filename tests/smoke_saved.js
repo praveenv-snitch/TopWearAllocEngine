@@ -159,6 +159,26 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
     ok(d.querySelectorAll('#savedLines tbody tr').length === lines.length, 'lines table');
   } else console.log('  (no D.perf in this build: analysis numbers not checked)');
 
+  // ---- 2b. Download SO: register moves forward; a saved allocation keeps its SO codes
+  { let so1 = null, so2 = null, so3 = null; w.downloadCsv = (rows, file) => { if (/_SO\.csv$/.test(file)) { if (!so1) so1 = rows; else if (!so2) so2 = rows; else so3 = rows } };
+    // a saved fresh run (store x facility SOs of 15+ units), saved straight through the worker
+    ev(`R.scope='filtered';R.units='auto';R.cat='both';runUI();document.getElementById('aRun').click()`);
+    const fr = await (await worker.fetch(new Request('https://t/api/allocs', { method: 'POST', body: ev(`(()=>{const sub=LAST.filter(r=>new Set(LAST.map(x=>x.si).slice(0,1e9)).size&&[...new Set(LAST.map(x=>x.si))].slice(0,10).includes(r.si));window.SUB=sub;return JSON.stringify({meta:{name:'QC SO',date:istDate(),poc:'MULTI',stores:1,skus:1,units:1,by:'qc'},lines:freezeLines(sub),csv:allocCsv(sub)})})()`) }), env)).json();   // 10 stores: under the worker's size limit
+    const soId = fr.id, soCsv = JSON.parse(ev(`JSON.stringify(allocCsv(SUB))`));
+    ok(!!soId, 'QC allocation saved for the SO test');
+    w.eval(`SAVED.unshift({id:'${soId}',meta:{name:'QC SO'}})`);
+    await w.redownloadSO(soId); await tick(20); await w.redownloadSO(soId); await tick(20);
+    const reg1 = JSON.parse(store.get('so:register').v).max;
+    w.SO_CSV = soCsv; await w.eval(`downloadSO(SO_CSV,'unsaved')`); await tick(20);
+    const reg2 = JSON.parse(store.get('so:register').v).max, code = r => r && r[1] ? r[1].split(',')[0] : '';
+    const num = c => +String(c).slice(-5);
+    console.log('  SO:', JSON.stringify({ rows: so1 && so1.length - 1, code1: code(so1), same: JSON.stringify(so1) === JSON.stringify(so2), unsaved: code(so3), reg1, reg2 }));
+    ok(so1 && so1.length > 1 && so1[0].split(',').length === 79, 'SO file: 79 columns');
+    ok(JSON.stringify(so1) === JSON.stringify(so2), 'saved allocation: re-download gives the same SO file');
+    ok(num(code(so1)) > ev('D.so.b2bMax') && reg2 > reg1 && num(code(so3)) > num(code(so1)), 'SO numbers above the B2B max; register moves forward; a new download gets new numbers');
+    const del = await worker.fetch(new Request('https://t/api/allocs/' + soId + '/so', { method: 'PUT', body: JSON.stringify({ rows: ['x'] }) }), env);
+    ok(del.status === 409, 'an issued SO file cannot be overwritten'); }
+
   // ---- 3. remark -> rule -> engine follows it
   ev(`openSaved('${sid}')`); await tick(30);
   { const tabs = [...d.querySelectorAll('#savedDetail [data-r="svtab"] label')].map(l => l.textContent).join('|');
