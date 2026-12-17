@@ -4,6 +4,7 @@
     TW_DEV_DATA=.cache/dev/data.pkl ...    # reuse a pickled Snowflake pull (development)
 """
 import base64
+import gzip
 import json
 import os
 import pickle
@@ -43,7 +44,7 @@ SO_UC_COLS = ["STORE CODE", "Store Name", "Short Name", "CHANNEL", "EMAIL ID", "
 SO_SIZE_CODE = {"3XL": "XXXL"}          # size suffix of item codes, as SKU_SIZE on the page
 
 
-def _so_ref(d, sku_groups, bcs):
+def _so_ref(d, sku_groups, bcs, in_wh):
     """Download SO inputs: UC store rows (in-scope stores), cost price per SKU x size slot, B2B max SO number."""
     uc = {}
     for r in d.get("so_uc", pd.DataFrame()).to_dict("records"):
@@ -54,7 +55,15 @@ def _so_ref(d, sku_groups, bcs):
         if bc in bcs and bc not in uc:
             uc[bc] = {c: _s(r.get(c)).strip() for c in SO_UC_COLS}
     cm = {str(r.CODE): float(r.COST_PRICE) for r in d.get("so_cost", pd.DataFrame(columns=["CODE", "COST_PRICE"])).itertuples()}
-    cost = [[round(cm.get(f"{g}-{SO_SIZE_CODE.get(z, z)}".upper(), 0.0), 2) for z in C.SIZES] for g in sku_groups]
+    # sparse uint16 rows [SKU index, cost per size slot x 10] for SKUs with WH stock (whole rupees, all < 65,535)
+    rows = []
+    for k, g in enumerate(sku_groups):
+        if g not in in_wh:
+            continue
+        c = [min(65535, round(cm.get(f"{g}-{SO_SIZE_CODE.get(z, z)}".upper(), 0.0))) for z in C.SIZES]
+        if any(c):
+            rows.append([k] + c)
+    cost = base64.b64encode(np.array(rows, dtype="<u2").reshape(-1, 11).tobytes()).decode()
     mx = d.get("so_b2b_max", pd.DataFrame())
     b2b = int(_f0(mx.iloc[0, 0])) if len(mx) else 0
     return {"uc": uc, "cost": cost, "b2bMax": b2b}
@@ -428,7 +437,9 @@ def main():
             oc_by.setdefault(int(r.BC), []).append([oc_names.index(r.CATEGORY), round(_f0(r.IDEAL_MIX) * 10000),
                                                     round(_f0(r.SALES_MIX) * 10000), round(_f0(r.NET_IST))])
     store_out, health_out, other_out = [], [], []
-    so_ref = _so_ref(d, [k[0] for k in skus], set(int(b) for b in store_rows["BC"]))
+    # only SKUs with WH stock can be on a sale order: cost prices are sent for those alone (page size)
+    in_wh = set(prods.loc[(prods["WH_N"].fillna(0) + prods["WH_S"].fillna(0)) > 0, "SKU"])
+    so_ref = _so_ref(d, [k[0] for k in skus], set(int(b) for b in store_rows["BC"]), in_wh)
     for i, r in store_rows.iterrows():
         store_out.append([int(r.BC), _s(r.STORE_NAME), _s(r.STORE_TYPE), _s(r.STATE), _s(r.CITY),
                           _s(r.ZONE) or "UNMAPPED", _s(r.CLUSTER) or "UNMAPPED", _s(r.CITY_CLUSTER),
@@ -464,25 +475,39 @@ def main():
     with open(C.OUTPUT_FILE, "w", encoding="utf-8") as f:
         f.write(html)
     print("Built %s (%.1f MB) in %.0fs" % (C.OUTPUT_FILE, len(html) / 1e6, time.time() - t0))
-    if len(html.encode("utf-8")) > 24 * 1024 * 1024:     # Workers KV hard limit is 25 MiB per value
-        raise SystemExit("index.html is %.1f MB - over the 24 MB safety limit for Workers KV (25 MiB max)." % (len(html) / 1e6))
-    publish(html)
+    # Workers KV holds 25 MiB per value: the page is published gzip-compressed (index.html.gz, served as-is by the
+    # Worker), so only the compressed size has to stay under the 24 MiB safety limit
+    gz = gzip.compress(html.encode("utf-8"), 9)
+    print("compressed %.1f MB" % (len(gz) / 1e6))
+    if len(gz) > KV_LIMIT:
+        raise SystemExit("index.html.gz is %.1f MB - over the 24 MiB safety limit for Workers KV (25 MiB max)." % (len(gz) / 1e6))
+    publish(html, gz)
 
 
-def publish(html):
+KV_LIMIT = 24 * 1024 * 1024
+
+
+def publish(html, gz):
     if not (C.CF_ACCOUNT_ID and C.CF_API_TOKEN and C.CF_KV_NAMESPACE_ID):
         print("KV publish skipped (CF_* not set) - %s is a static file you can open/host anywhere" % C.OUTPUT_FILE)
         return
     if embeddings.FAKE:
         raise SystemExit("Refusing to publish: TW_FAKE_EMBED=1 builds use test vectors, not image similarity")
     import requests
-    url = ("https://api.cloudflare.com/client/v4/accounts/%s/storage/kv/namespaces/%s/values/%s"
-           % (C.CF_ACCOUNT_ID.strip(), C.CF_KV_NAMESPACE_ID.strip(), C.KV_KEY))
-    resp = requests.put(url, data=html.encode("utf-8"), timeout=180,
-                        headers={"Authorization": "Bearer " + C.CF_API_TOKEN.strip(),
-                                 "Content-Type": "text/html; charset=utf-8"})
-    if resp.status_code != 200 or not resp.json().get("success"):
-        raise SystemExit("KV publish failed (%s): %s" % (resp.status_code, resp.text[:500]))
+    def put(key, body, ctype):
+        url = ("https://api.cloudflare.com/client/v4/accounts/%s/storage/kv/namespaces/%s/values/%s"
+               % (C.CF_ACCOUNT_ID.strip(), C.CF_KV_NAMESPACE_ID.strip(), key))
+        resp = requests.put(url, data=body, timeout=180,
+                            headers={"Authorization": "Bearer " + C.CF_API_TOKEN.strip(), "Content-Type": ctype})
+        if resp.status_code != 200 or not resp.json().get("success"):
+            raise SystemExit("KV publish failed (%s, %s): %s" % (key, resp.status_code, resp.text[:500]))
+    put(C.KV_KEY + ".gz", gz, "application/gzip")          # what the Worker serves
+    raw = html.encode("utf-8")
+    if len(raw) <= KV_LIMIT:                                # plain copy too while it fits (a Worker not yet redeployed reads it)
+        put(C.KV_KEY, raw, "text/html; charset=utf-8")
+    else:
+        print("[warn] plain index.html (%.1f MB) is over the KV limit: only index.html.gz published - the Worker must be the "
+              "version that serves index.html.gz" % (len(raw) / 1e6))
     print("[OK] published to Workers KV - live now")
 
 
