@@ -175,7 +175,7 @@ if (nr.held) { $('aBForce').click();
 ok(!$('aExhaust'), 'exhaust must not be in fresh run');
 
 // sleeve / size gap / cluster columns and cluster ordering
-ok([...d.querySelectorAll('#allocTbl th')].map(x => x.textContent).join('|').includes('Price gap|Sleeve gap|Size gap closed|Cluster sell.'), 'new gap columns after price gap');
+ok([...d.querySelectorAll('#allocTbl th')].map(x => x.textContent).join('|').includes('Price gap|Sleeve gap|Size gap closed|Fit gap|Collar gap|Material gap|Cluster sell.'), 'new gap columns after price gap');
 const cl2 = JSON.parse(ev(`(()=>{$=0;const by={};for(const r of LAST){(by[r.f.clus>=.999?'top':'rest']=by[r.f.clus>=.999?'top':'rest']||[]).push(r.s)}
  const avg=a=>a&&a.length?sum(a)/a.length:0;return JSON.stringify({topClusterLines:(by.top||[]).length,avgScoreTop:+avg(by.top).toFixed(3),avgScoreRest:+avg(by.rest).toFixed(3),
  sizeGapAvg:+avg(LAST.map(r=>r.comp.size_gap)).toFixed(2),slvGapAvg:+avg(LAST.map(r=>r.f.slvGap)).toFixed(3)})})()`));
@@ -353,14 +353,14 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
 // --- v13: store order modes differ, info popup, newest inward first, fresh = never sent
 { const om = JSON.parse(ev(`(()=>{const sts=[...Array(NS).keys()],{m}=budgets(sts),ks=Object.keys(POOL).map(Number).filter(k=>daysSince(K[k][29])>=0).slice(0,40);
    const rank=new Map(sts.slice().reverse().map((si,i)=>[si,i])),run=o=>allocate(ks,sts,'fresh',cfgNow(),weights(),{fresh:true,newFirst:true,budget:m,ftype:'fresh',...o});
-   const b=run({}),e=run({order:'even'}),p=run({order:'prio',rank});const sig=o=>o.map(r=>r.si+':'+r.k).sort().join(',');
+   const b=run({}),e=run({order:'even'}),p=run({order:'prio',rank}),b0=run({minSW:0}),e0=run({order:'even',minSW:0});const sig=o=>o.map(r=>r.si+':'+r.k).sort().join(',');
    const stores=o=>new Set(o.map(r=>r.si)).size,first=o=>o.length?o[0].si:-1;
    const ag=k=>daysSince(K[k][29]),mono=o=>{let bad=0;const fs=new Map();o.forEach(r=>{if(!fs.has(r.k))fs.set(r.k,fs.size)});const order=[...fs.keys()];for(let i=1;i<order.length;i++)if(ag(order[i])<ag(order[i-1]))bad++;return bad};
    const prioTop=sts[sts.length-1],topGot=p.filter(r=>r.si===prioTop).length,maxS=Math.max(...b.map(r=>r.s));
-   return JSON.stringify({best:stores(b),even:stores(e),prio:stores(p),diffBE:sig(b)!==sig(e),diffBP:sig(b)!==sig(p),prioFirst:first(p)===prioTop||topGot>0,topGot,mono:mono(b),maxS,rep:b.filter(r=>REPEAT.has(r.si*K.length+r.k)).length})})()`));
+   return JSON.stringify({best:stores(b),even:stores(e),prio:stores(p),best0:stores(b0),even0:stores(e0),diffBE:sig(b)!==sig(e),diffBP:sig(b)!==sig(p),prioFirst:first(p)===prioTop||topGot>0,topGot,mono:mono(b),maxS,rep:b.filter(r=>REPEAT.has(r.si*K.length+r.k)).length})})()`));
   console.log('  store order:', JSON.stringify(om));
   ok(om.diffBE && om.diffBP, 'best / even / priority give different allocations');
-  ok(om.even >= om.best, 'even spread reaches at least as many stores');
+  ok(om.even0 >= om.best0, 'even spread reaches at least as many stores');   // before the store x WH minimum, which can drop a thin store
   ok(om.mono === 0, 'newest WH inward SKUs allocated first');
   ok(om.maxS < 99, 'score stays below the inward-age tier');
   ok(om.rep === 0, 'fresh = never sent to the store (no repeat lines)');
@@ -486,5 +486,28 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
   ok(r.splitOk && r.mixOk, 'Use full budget splits by delta, else by category mix');
   ok(r.spill > 0, 'unused room moves to the other category');
   ok(r.noReason === 0 && r.ui, 'every partial / none store shows its reason; Used column + KPI shown'); }
+// --- v22: fit / collar / material gaps, Gap closure priority
+{ const r = JSON.parse(ev(`(()=>{let si=-1;for(let i=0;i<NS&&si<0;i++){const h=D.health[i][0];if(h&&h.fit&&Object.keys(h.fit).length>1&&h.collar&&h.material)si=i}
+   const h=D.health[si][0],sumS=a=>sum(Object.values(h[a]).map(v=>v[0])),sumA=a=>sum(Object.values(h[a]).map(v=>v[1]));
+   const shareOk=['fit','collar','material'].every(a=>Math.abs(sumS(a)-1)<.02&&Math.abs(sumA(a)-1)<.02);
+   DSI=si;DCAT=0;refresh2();const h3=[...document.querySelectorAll('#storeDetail h3')].map(x=>x.textContent).filter(t=>/^(Fit|Collar|Material)/.test(t));
+   const w0=weights(),wsum=sum(Object.entries(w0).filter(([k])=>k!=='replen_need').map(([,v])=>v));
+   R.scope='filtered';R.units='auto';R.cat='both';R.share='prop';runUI();document.getElementById('aRun').click();
+   const hd=[...document.querySelectorAll('#allocTbl th')].map(x=>x.textContent),iS=hd.indexOf('Size gap closed'),cols=hd.slice(iS+1,iS+4).join('|'),cl=hd[iS+4];
+   const keyOk=LAST.every(x=>x.f.ak&&x.f.ak.fit===(W[K[x.k][5]]||'Unknown'));
+   const gaps=new Set(LASTSUM.storeRows.flatMap(o=>o.gaps.map(g=>g[0])));
+   GAPP.mode='prio';GAPP.order=['fit_gap','mix_gap','colour_gap'];renderGap();const wp=weights(),T=sum(GAPS.map(([k])=>w0[k]));
+   const prioOk=wp.fit_gap>wp.mix_gap&&wp.mix_gap>wp.colour_gap&&wp.sleeve_gap===0&&wp.size_gap===0&&Math.abs(sum(GAPS.map(([k])=>wp[k]))-T)<1e-9&&Math.abs(wp.fit_gap-T/2)<1e-9&&wp.ros===w0.ros;
+   const chips=document.querySelectorAll('#rfGap [data-gx]').length,adds=document.querySelectorAll('#rfGap [data-ga]').length;
+   document.querySelector('#rfGap [data-gd="0"]').click();const moved=GAPP.order[0]==='mix_gap';document.querySelector('#rfGap [data-ga="size_gap"]').click();const added=GAPP.order.includes('size_gap');
+   document.getElementById('aRun').click();const fitShare=LAST.length?sum(LAST.map(x=>x.comp.fit_gap||0))/LAST.length:0;
+   GAPP.mode='best';GAPP.order=GAPS.map(x=>x[0]);renderGap();const best=JSON.stringify(weights())===JSON.stringify(rawWeights());
+   return JSON.stringify({si,shareOk,h3,wsum:+wsum.toFixed(4),cols,cl,keyOk,gaps:[...gaps],prioOk,chips,adds,moved,added,best,fitShare:+fitShare.toFixed(3),labs:[...document.querySelectorAll('[data-r="gapp"] label')].map(l=>l.textContent).join('|')})})()`));
+  console.log('  v22:', JSON.stringify(r));
+  ok(r.shareOk && r.h3.length === 3, 'Store Health: fit / collar / material graphs, shares add to 100%');
+  ok(Math.abs(r.wsum - 1) < 1e-3, 'weights still add up to 1');
+  ok(r.cols === 'Fit gap|Collar gap|Material gap' && r.cl === 'Cluster sell.' && r.keyOk, 'result columns after the existing gap columns');
+  ok(r.prioOk && r.chips === 3 && r.adds === 5 && r.moved && r.added, 'Gap closure priority: rank weights, remove / add / reorder');
+  ok(r.best && r.labs === 'Best|Priority', 'Best = the weights panel'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
