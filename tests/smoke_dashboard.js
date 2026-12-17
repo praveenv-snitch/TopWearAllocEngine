@@ -101,6 +101,7 @@ $('fReset').click(); ok(stockCol() === before2 && $('fBand').value === '', 'rese
   $('fReset').click(); ok(ev('F.poc') === '' && $('fPoc').value === '', 'reset POC'); }
 
 // --- TAB 2 fresh run: auto over all stores
+const DEF_SHARE = ev('R.share'); ev(`R.share='prop'`);   // the budget / cap checks below test Share with others; v21 tests Use full budget
 t = Date.now(); $('aRun').click();
 console.log('  fresh auto run', Date.now() - t, 'ms |', txt($('allocSum')).slice(0, 330));
 const fchk = JSON.parse(ev(`JSON.stringify((${RULES})(LAST,true))`));
@@ -306,7 +307,7 @@ console.log('  red sizes:', fRed.cell.replace(/<[^>]+>/g, m => m.includes('szx')
 ok(fRed.legend && fRed.redOnlyExtra, 'red loose sizes + legend');
 // --- v11: store plan (per-store units / depth), store order (best / even / priority)
 $('t-alloc').click();
-ok(!!d.querySelector('[data-r="rorder"]') && ev('R.order') === 'best', 'store order control, default best fit');
+ok(!!d.querySelector('[data-r="rorder"]') && ev('R.order') === 'even' && ev('GAPP.mode') === 'best' && DEF_SHARE === 'all', 'defaults: even spread, gap closure best, use full budget');
 ok(!d.querySelector('#rPlan table'), 'store plan collapsed by default');
 const v11so = d.querySelector('[data-r="rorder"] input[value="prio"]'); v11so.checked = true; v11so.dispatchEvent(new w.Event('change'));
 ok(!!d.querySelector('#rPlan table.plan') && d.querySelectorAll('#rPlan tbody tr').length === ev('scopeStores().length'), 'plan opens for priority, one row per store');
@@ -509,5 +510,27 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
   ok(r.cols === 'Fit gap|Collar gap|Material gap' && r.cl === 'Cluster sell.' && r.keyOk, 'result columns after the existing gap columns');
   ok(r.prioOk && r.chips === 3 && r.adds === 5 && r.moved && r.added, 'Gap closure priority: rank weights, remove / add / reorder');
   ok(r.best && r.labs === 'Best|Priority', 'Best = the weights panel'); }
+// --- v23: Download SO (format, channel, price, grouping, minimum) and summary attributes
+{ const r = JSON.parse(ev(`(()=>{R.scope='filtered';R.units='auto';R.cat='both';R.order='even';runUI();document.getElementById('aRun').click();const csv=allocCsv(LAST),plan=soPlan(csv),res=plan.build(70000);
+   const H=csvSplit(res.csv[0]),g=n=>H.indexOf(n),rows=res.csv.slice(1).map(csvSplit),fh=csvSplit(csv[0]),fr=csv.slice(1).map(csvSplit),fi=n=>fh.indexOf(n);
+   const fileUnits=sum(fr.map(c=>c[fi('ITEM_TYPE')]==='PREPACK'?(+c[fi('QTY')])*(+c[fi('PREPACK_DEPTH')]):+c[fi('QTY')]));
+   const chan=[['SAPL-NORTH-TAURU',0,'FRESH'],['SAPL-NORTH-TAURU',0,'RPL'],['SAPL-NORTH-TAURU',1,'FRESH'],['SAPL-WH1',0,'FRESH'],['SAPL-WH1',0,'RPL'],['SAPL-WH1',1,'FRESH'],['SAPL-WH2',0,'FRESH'],['SAPL-WH2',0,'RPL'],['SAPL-WH2',1,'RPL']].map(([f,p,t])=>soChan(f,!!p,t)).join();
+   const price=[soPrice(14,'SNITCH - COCO - X',100,999).p,soPrice(16,'SNITCH - COFO - X',100,999).p,soPrice(12,'SNITCH - FOCO - X',100,999).p,soPrice(199,'SNITCH - FOCO - ROHTAK',100,1000).p,soPrice(166,'SNITCH - FOFO - SIKAR',100,1000).p].map(v=>+v.toFixed(2)).join();
+   const bySo=new Map();rows.forEach(x=>{const so=x[g('Sales Order Code*')];if(!bySo.has(so))bySo.set(so,[]);bySo.get(so).push(x)});
+   let seqOk=true,oneKey=true;for(const [so,xs] of bySo){const n=xs.map(x=>+x[g('Sale Order Item Code*')].slice(so.length)).sort((a,b)=>a-b);if(n.some((v,i)=>v!==i+1))seqOk=false;
+    if(new Set(xs.map(x=>x[g('STORE-CODE*')]+'|'+x[g('Facility Code')]+'|'+x[g('Channel')]+'|'+x[g('Order_Type')])).size>1)oneKey=false}
+   const minOk=[...bySo.values()].every(xs=>sum(xs.map(x=>x[g('Item SKU Code*')].startsWith('PP')?(+x[g('Quantity')])*(+x[g('Item SKU Code*')].match(/^PP(\\d+)/)[1]):+x[g('Quantity')]))>=SO_MIN);
+   const codeOk=rows.every(x=>{const uc=D.so.uc[+x[g('STORE-CODE*')]]||{};return x[g('Sales Order Code*')].startsWith(String(uc['Short Name']||'').slice(0,6))&&+x[g('Sales Order Code*')].slice(-5)>=70010});
+   const pp=rows.find(x=>x[g('Item SKU Code*')].startsWith('PP')),ppOk=!pp||+pp[g('Quantity')]===1;
+   const sorted=rows.every((x,i)=>!i||+rows[i-1][g('STORE-CODE*')]<=+x[g('STORE-CODE*')]);
+   const btn=!document.getElementById('aSo').disabled,sumHtml=document.getElementById('allocSum').innerHTML,attrs=['Fit','Collar','Material'].every(a=>sumHtml.includes('<h3 title="">'+a+'</h3>'));
+   return JSON.stringify({cols:H.length,first:H[0],last:H[78],orders:res.orders,units:res.units,fileUnits,dropped:res.dropped.reduce((a,d)=>a+d.qty,0),chan,price,seqOk,oneKey,minOk,codeOk,ppOk,sorted,btn,attrs,tat:rows[0][g('Fulfillment Tat')]})})()`));
+  console.log('  v23:', JSON.stringify(r));
+  ok(r.cols === 79 && r.first === 'Sales Order Code*' && r.last === 'STORE-CODE*', 'SO columns = the SQL FINAL_OUTPUT (79, same order)');
+  ok(r.chan === '_B2B,_B2B,_B2B,_B2C,_B2C,_B2B,_B2B,_B2C,_B2B', 'SO channel by facility, line type and prepack');
+  ok(r.price === '100,100,125,830,650', 'SO selling price: COCO / COFO cost, FOCO +25%, Rohtak MRP −17%, Sikar MRP −35%');
+  ok(r.seqOk && r.oneKey && r.minOk && r.codeOk && r.ppOk && r.sorted, 'SO grouping, item codes 1..n, 15-unit minimum, codes, prepack qty 1, sorted by store');
+  ok(r.units + r.dropped === r.fileUnits, 'SO units + dropped = allocation file units');
+  ok(r.btn && r.attrs, 'Download SO button; summary shows Fit / Collar / Material'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
