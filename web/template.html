@@ -149,7 +149,8 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
    <span class="hint" id="rfCount"></span><a href="#" id="rfClear">clear SKU filters</a></div>
    <div class="fgrp"><span class="fl">Stock</span><div class="fgrid" id="rfStock"></div></div>
    <div class="fgrp"><span class="fl">Product</span><div class="fgrid" id="rfProd"></div></div>
-   <div class="fgrp"><span class="fl">Price &amp; launch</span><div class="fgrid" id="rfPrice"></div></div></div>
+   <div class="fgrp"><span class="fl">Price &amp; launch</span><div class="fgrid" id="rfPrice"></div></div>
+   <div class="fgrp"><span class="fl">Gap closure</span><div id="rfGap"></div></div></div>
   <details class="fbox wbox"><summary class="fhead"><h3 style="margin:0">6 · Weights <span class="mut" style="text-transform:none">(optional · what the engine prefers; defaults are recommended — click to adjust)</span></h3></summary>
    <div style="text-align:right;margin:-2px 0 4px"><a href="#" id="wReset">reset to defaults</a></div>
    <details class="wexp"><summary>What are weights? (simple explanation with an example)</summary><div id="wExplain"></div></details>
@@ -287,27 +288,38 @@ function storeFactors(si,k){
  const mk=W[K[k][27]],col=W[K[k][10]],band=bandOf(k),slv=W[K[k][47]]||'Unknown';
  const colKey=(D.palette[CATS[c]]||[]).includes(col)?col:'Other';
  const m=h.mix[mk]||[0,0],cl=h.col[colKey]||[0,0],bd=bandMix(h)[band]||[0,0],sv=(h.sleeve||{})[slv]||[0,0];
+ const ak={},ag={};for(const [a,i] of ATTR3){ak[a]=attrKey(k,i);const v=(h[a]||{})[ak[a]]||[0,0];ag[a]=v[0]-v[1]}
  const tgt=h.target>0?h.actual/h.target:1;
  // behind target: category MTD achievement (FACT_PARETO category target pro-rated to yesterday); store MTD if none
  const tGap=h.catTarget>0?clamp(1-h.catTargetPct/100,0,1):clamp(1-tgt,0,1);
- return {h,c,p:proj(k,si),ev:evid(k,si),mk,colKey,band,slv,mixGap:mixB(m)-m[1],colGap:cl[0]-cl[1],priceGap:bd[0]-bd[1],slvGap:sv[0]-sv[1],
+ return {h,c,p:proj(k,si),ev:evid(k,si),mk,colKey,band,slv,mixGap:mixB(m)-m[1],colGap:cl[0]-cl[1],priceGap:bd[0]-bd[1],slvGap:sv[0]-sv[1],ak,ag,
   optGap:h.idealOpts?(h.idealOpts-h.opts)/h.idealOpts:0,fillGap:h.fill<0?0:1-h.fill,freshNeed:1-h.fresh,targetGap:tGap,str:h.str};
 }
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+// fit / collar / material gaps (as sleeve): key = the SKU's product value, health = [weighted sales share, stock share]
+const ATTR3=[['fit',5,'Fit'],['collar',4,'Collar'],['material',6,'Material']],attrKey=(k,i)=>W[K[k][i]]||'Unknown';
 const fillRoom=(si,c,ceil)=>{const h=D.health[si][c];return h&&h.base?Math.floor(h.base*ceil-h.netIst):0};   // room vs net stock after JIT + IST
 // sizes of a line; on a prepack line the loose units added to complete the set are red (.szx)
 const szHtml=r=>{const ex=r.packType==='PREPACK'&&r.extra||null;return r.split.map((x,i)=>x?(ex&&ex[i]?`<span class="szx">${SZ[i]}:${x}</span>`:SZ[i]+':'+x):'').filter(Boolean).join(' ')};
 const szTxt=a=>a?a.map((x,i)=>x?SZ[i]+':'+x:'').filter(Boolean).join(' '):'';
-const weights=()=>{const w={};document.querySelectorAll('#wts input').forEach(i=>w[i.dataset.k]=+i.value||0);return w};
+// Gap closure priority (SKU filters): 'best' = every gap at its weight from 6 · Weights; 'prio' = the same total gap weight
+// shared by rank over the kept attributes (#1 of n gets n parts … the last 1 part), removed attributes get 0
+const GAPS=[['mix_gap','Meta'],['colour_gap','Colour'],['price_gap','Price'],['sleeve_gap','Sleeve'],['size_gap','Size'],['fit_gap','Fit'],['collar_gap','Collar'],['material_gap','Material']];
+const GAPP={mode:'best',order:GAPS.map(x=>x[0])};
+const rawWeights=()=>{const w={};document.querySelectorAll('#wts input').forEach(i=>w[i.dataset.k]=+i.value||0);return w};
+function gapWeights(w){if(GAPP.mode!=='prio')return w;const T=sum(GAPS.map(([k])=>w[k]||0)),n=GAPP.order.length,o={...w};GAPS.forEach(([k])=>o[k]=0);
+ GAPP.order.forEach((k,i)=>o[k]=n?T*(n-i)/(n*(n+1)/2):0);return o}
+const weights=()=>gapWeights(rawWeights());
 const bandIdx=b=>D.bands.indexOf(b);
 
 // Gap state per store x category, in UNITS, consumed as units are allocated (so 2 navy SKUs share one navy gap).
 //  meta / colour / price-band gap units = (benchmark share - actual stock share) x category base stock
 function newGapState(){return new Map()}
 function gapsOf(G,si,c,ceil,ceilHot){const key=si*2+c;let g=G.get(key);if(g)return g;const h=D.health[si][c];
- g={room:fillRoom(si,c,ceil),roomHot:fillRoom(si,c,Math.max(ceil,ceilHot||ceil)),opt:h?Math.max(h.idealOpts-h.opts,0):0,mix:{},col:{},band:{},slv:{},size:Array(10).fill(0)};
+ g={room:fillRoom(si,c,ceil),roomHot:fillRoom(si,c,Math.max(ceil,ceilHot||ceil)),opt:h?Math.max(h.idealOpts-h.opts,0):0,mix:{},col:{},band:{},slv:{},fit:{},collar:{},material:{},size:Array(10).fill(0)};
  if(h&&h.base){const B=h.base,bm=bandMix(h);for(const x in h.mix)g.mix[x]=(mixB(h.mix[x])-h.mix[x][1])*B;for(const x in h.col)g.col[x]=(h.col[x][0]-h.col[x][1])*B;
   for(const x in bm)g.band[x]=(bm[x][0]-bm[x][1])*B;for(const x in h.sleeve||{})g.slv[x]=(h.sleeve[x][0]-h.sleeve[x][1])*B;
+  for(const [a] of ATTR3)for(const x in h[a]||{})g[a][x]=(h[a][x][0]-h[a][x][1])*B;
   // size gap units: (weighted size sales share - stock size share) x category base
   if(h.size&&h.size[0].some(v=>v>0))g.size=h.size[0].map((v,i)=>(v-h.size[1][i])*B)}
  G.set(key,g);return g}
@@ -404,7 +416,7 @@ function lineValue(f,line,type,g,w,maxStr,k,si){
   rn=st&&st[6]?1:f.p>0?clamp(1-(have/f.p)/D.replenCfg.cover_days,0,1):0}         // size-broken = 1; fast seller = how far below the replen cover
  const sizeClosed=line.split?sum(line.split.map((v,i)=>Math.min(v,Math.max(g.size[i]||0,0))))/u:0;
  const c={ros:sold/u,str:maxStr?f.str/maxStr:0,mix_gap:take(g.mix[f.mk]),colour_gap:take(g.col[f.colKey]),price_gap:price,
-  sleeve_gap:take(g.slv[f.slv]),size_gap:sizeClosed,cluster:f.clus||0,
+  sleeve_gap:take(g.slv[f.slv]),size_gap:sizeClosed,fit_gap:take(g.fit[f.ak.fit]),collar_gap:take(g.collar[f.ak.collar]),material_gap:take(g.material[f.ak.material]),cluster:f.clus||0,
   option_gap:type==='FRESH'&&g.opt>0?1:0,fill_gap:g.room>0?Math.min(g.room,u)/u:0,fresh_need:clamp(f.freshNeed,0,1),target_gap:clamp(f.targetGap,0,1),replen_need:rn};
  let s=0;for(const key in w)s+=(w[key]||0)*(c[key]||0);return {s,c,sold};
 }
@@ -423,7 +435,13 @@ function lineValue(f,line,type,g,w,maxStr,k,si){
 //                  the store's colour gap. Family colours skip the demand bar and DOI check but never the budget / WH stock.
 // min units per store per warehouse: a store x WH below the minimum is dropped and the run repeated, so the freed
 // stock goes to other stores (repeat until every store x WH in the file has >= the minimum)
-const INFO={share:()=>['Budget share — how a store\'s budget is used',`<p>Example: a store with <b>250</b> units of budget. Category delta (category base − stock after JIT + IST): Shirts <b>0</b>, T-shirts <b>100</b>, Jeans <b>150</b> (an other apparel category).</p>
+const INFO={gapp:()=>['Gap closure — which store gaps the engine tries to close',`<p>Each gap = the store's weighted sales share − its stock share for that attribute (e.g. Slim fit sells 40%, is 25% of stock → 15pp short). Lines that fill bigger gaps score higher.</p>
+<p class="mut">Example: gap weight in 6 · Weights = 0.36 in total over 8 attributes.</p>
+<table class="mini2"><thead><tr><th>Mode</th><th>What decides</th><th>Example weights</th></tr></thead><tbody>
+<tr><td><b>Best</b></td><td>Every gap at its own weight; the best combined closure wins</td><td class="mut">Meta 0.10 · Colour 0.04 · Size 0.05 · Fit 0.03 …</td></tr>
+<tr><td><b>Priority</b></td><td>Your order. #1 of n gets n parts, #2 n−1 … removed ones 0. The total stays the same</td><td class="mut">Fit · Meta · Colour kept → 0.18 · 0.12 · 0.06, the rest 0</td></tr></tbody></table>
+<p class="mut">Use Priority to push one attribute (e.g. a fit launch) or to ignore one. Applies to the fresh run; other weights (demand, sell-through, fill …) are unchanged.</p>`],
+ share:()=>['Budget share — how a store\'s budget is used',`<p>Example: a store with <b>250</b> units of budget. Category delta (category base − stock after JIT + IST): Shirts <b>0</b>, T-shirts <b>100</b>, Jeans <b>150</b> (an other apparel category).</p>
 <table class="mini2"><thead><tr><th>Mode</th><th class="n">Shirts</th><th class="n">T-shirts</th><th class="n">Left for Jeans</th><th>In short</th></tr></thead><tbody>
 <tr><td><b>Share with others</b></td><td class="n">0</td><td class="n">100</td><td class="n">150</td><td>250 × 100 ÷ (100 + 150) = 100. Auto / fill-% budgets only; manual units are used as given.</td></tr>
 <tr><td><b>Topwear room only</b></td><td class="n">0</td><td class="n">≤ 250</td><td class="n mut">0</td><td>All 250 to Shirts / T-shirts, split by delta. No spill-over: what T-shirts cannot use stays unused.</td></tr>
@@ -519,7 +537,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
   const snap={room:g.room,mix:g.mix[x.f.mk]||0,col:g.col[x.f.colKey]||0,band:g.band[x.f.band]||0,opt:g.opt};
   g.room-=line.units;g.roomHot-=line.units;if(g.mix[x.f.mk]!==undefined)g.mix[x.f.mk]-=line.units;if(g.col[x.f.colKey]!==undefined)g.col[x.f.colKey]-=line.units;
   if(g.band[x.f.band]!==undefined)g.band[x.f.band]-=line.units;if(x.type==='FRESH')g.opt--;
-  if(g.slv[x.f.slv]!==undefined)g.slv[x.f.slv]-=line.units;line.split.forEach((v,i)=>g.size[i]-=v);
+  if(g.slv[x.f.slv]!==undefined)g.slv[x.f.slv]-=line.units;for(const [a] of ATTR3)if(g[a][x.f.ak[a]]!==undefined)g[a][x.f.ak[a]]-=line.units;line.split.forEach((v,i)=>g.size[i]-=v);
   const st=STOCK[x.si*K.length+x.k],have=st?st[2]+st[7]:0;
   out.push({k:x.k,si:x.si,f:x.f,type:x.type,have,s:val.s,comp:val.c,sold:val.sold,gapBefore:snap,...line,availBefore:before,availAfter:poolUnits(pool,line.z),
    doiNow:x.f.p>0?have/x.f.p:-1,doiAfter:x.f.p>0?(have+line.units)/x.f.p:-1,family:!!x.force,exhaust:EXH,less:x.less?1:0,pass:P2?2:1});
@@ -564,6 +582,9 @@ const ALLOC_TIPS={store:'Store name (excluded: no base stock or unmapped cluster
  col:'Colour gap of the STORE before allocation: cluster sales share of this colour − store stock share (pp). Positive = store is short of this colour',
  price:'Price-band gap of the STORE before allocation: store weighted sales share of this price band (MRP or ASP, see the Store Health toggle) − stock share (pp). Positive = short of this price band',
  slv:'Sleeve gap of the STORE before allocation for this SKU\'s sleeve (full / half …): weighted sales share − stock share (pp). Positive = short of this sleeve',
+ fit:'Fit gap of the STORE before allocation for this SKU\'s fit (slim, regular …): weighted sales share − stock share (pp). Positive = short of this fit',
+ collar:'Collar gap of the STORE before allocation for this SKU\'s collar: weighted sales share − stock share (pp). Positive = short of this collar',
+ material:'Material gap of the STORE before allocation for this SKU\'s material: weighted sales share − stock share (pp). Positive = short of this material',
  size:'Share of this line\'s units that go into sizes the store is short of (stock size share below its weighted size-sales share) at the time the line is taken',
  clus:'Cluster sellability of this SKU: the cluster\'s average projected ROS per store ÷ the best cluster\'s (1.00 = top cluster). Per store, so clusters with more stores are not favoured',
  meta:'Metafield bucket: Shirts = design (e.g. Checks); T-shirts = collar | design (e.g. Polo | Solid)',
@@ -594,7 +615,7 @@ function allocTable(out,limit){
  return `${out.some(r=>r.packType==='PREPACK'&&(r.extra||[]).some(v=>v))?'<div class="hint" style="margin:2px 0 6px"><span class="szx">Sizes in red</span> are loose units added to the prepacks to complete the size set.</div>':''}<table><thead><tr>${th('Store',ALLOC_TIPS.store)}${th('Cluster')}${th('SKU',ALLOC_TIPS.sku)}${th('Category')}${th('WH inward','WH inward date (newest first in the fresh run)')}${th('Colour')}${th('Meta',ALLOC_TIPS.meta)}${th('MRP','','n')}${th('Type',ALLOC_TIPS.type)}${th('Pack',ALLOC_TIPS.pack)}
  ${th('Units',ALLOC_TIPS.units,'n')}${th('Sizes',ALLOC_TIPS.sizes)}${th('Prepack codes',ALLOC_TIPS.codes)}${th('WH',ALLOC_TIPS.wh)}${th('WH avail before → after',ALLOC_TIPS.avail,'n')}${th('OK',ALLOC_TIPS.ok)}${th('Score',ALLOC_TIPS.score,'n')}${th('Proj ROS',ALLOC_TIPS.proj,'n')}${th('Proj 30d',ALLOC_TIPS.p30,'n')}
  ${th('Evidence',ALLOC_TIPS.ev)}${th('Have',ALLOC_TIPS.have,'n')}${th('DOI now → after',ALLOC_TIPS.doi,'n')}${th('DOI cap',ALLOC_TIPS.cap,'n')}${th('Store fill',ALLOC_TIPS.fill,'n')}${th('Store STR',ALLOC_TIPS.str,'n')}
- ${th('Mix gap',ALLOC_TIPS.mix,'n')}${th('Colour gap',ALLOC_TIPS.col,'n')}${th('Price gap',ALLOC_TIPS.price,'n')}${th('Sleeve gap',ALLOC_TIPS.slv,'n')}${th('Size gap closed',ALLOC_TIPS.size,'n')}${th('Cluster sell.',ALLOC_TIPS.clus,'n')}</tr></thead><tbody>${shown.map(r=>{const a=K[r.k],s=S[r.si],h=r.f.h;
+ ${th('Mix gap',ALLOC_TIPS.mix,'n')}${th('Colour gap',ALLOC_TIPS.col,'n')}${th('Price gap',ALLOC_TIPS.price,'n')}${th('Sleeve gap',ALLOC_TIPS.slv,'n')}${th('Size gap closed',ALLOC_TIPS.size,'n')}${ATTR3.map(([a,,l])=>th(l+' gap',ALLOC_TIPS[a],'n')).join('')}${th('Cluster sell.',ALLOC_TIPS.clus,'n')}</tr></thead><tbody>${shown.map(r=>{const a=K[r.k],s=S[r.si],h=r.f.h;
  return `<tr><td>${esc(s[1])}</td><td>${esc(s[6])}</td><td><a href="#" class="skuhov" data-k="${r.k}" onclick="showSku('${a[0]}');return false">${a[0]}</a></td><td>${esc(CATS[a[1]])}</td><td class="mut">${esc(a[29]||'–')}</td><td>${esc(W[a[10]])}</td><td>${esc(W[a[27]])}</td><td class="n">${f0(a[13])}</td>
  <td title="${r.type==='FRESH'?(REPEAT.has(r.si*K.length+r.k)?'Store carried this style before and has none now':'Store never carried this style'):'Store carries the style now'}">${r.type}${r.type==='FRESH'&&REPEAT.has(r.si*K.length+r.k)?' <span class="mut">· repeat</span>':''}${r.exhaust?' <span class="chip" title="Sent in the exhaust-stock pass (budget lifted)">exhaust</span>':''}${r.family?' <span class="chip" title="Sent as another colour of a style already going to this store (colour-family rule)">colour family</span>':''}</td><td>${r.packType==='PREPACK'?r.packs+' × PP'+r.depth:'loose'}</td><td class="n"><b>${r.units}</b></td><td class="sz">${szHtml(r)}</td><td class="sz">${r.codes&&r.codes.length?r.codes.map(esc).join('<br>'):'–'}</td>
  <td>${r.z?'South':'North'}${r.fallback?' <span class="warn">(fallback)</span>':''}</td><td class="n" data-v="${r.availAfter}">${f0(r.availBefore)} → ${f0(r.availAfter)}</td><td class="${r.ok?'good':'bad'}">${r.ok?'✓':'✗'}</td><td class="n">${f2(r.s)}</td><td class="n">${f2(r.f.p)}</td><td class="n">${f1(r.f.p*30)}</td>
@@ -603,6 +624,7 @@ function allocTable(out,limit){
  <td class="n ${r.f.mixGap>0?'good':''}" data-v="${r.f.mixGap}">${(r.f.mixGap*100).toFixed(1)}pp</td><td class="n ${r.f.colGap>0?'good':''}" data-v="${r.f.colGap}">${(r.f.colGap*100).toFixed(1)}pp</td>
  <td class="n ${r.f.priceGap>0?'good':''}" data-v="${r.f.priceGap}">${(r.f.priceGap*100).toFixed(1)}pp</td>
  <td class="n ${r.f.slvGap>0?'good':''}" data-v="${r.f.slvGap}" title="${esc(r.f.slv)}">${(r.f.slvGap*100).toFixed(1)}pp</td><td class="n ${r.comp.size_gap>.5?'good':''}" data-v="${r.comp.size_gap}">${pc(r.comp.size_gap)}</td>
+ ${ATTR3.map(([a])=>{const v=(r.f.ag||{})[a]||0;return `<td class="n ${v>0?'good':''}" data-v="${v}" title="${esc((r.f.ak||{})[a]||'')}">${(v*100).toFixed(1)}pp</td>`}).join('')}
  <td class="n" data-v="${r.f.clus}" title="${esc(S[r.si][6])}">${f2(r.f.clus||0)}</td></tr>`}).join('')}</tbody></table>`}
 // Download: one row per item to pick. LOOSE -> one row per size, SKU_CODE = SKU group + '-' + size, QTY = units of that size.
 // PREPACK -> one row per prepack serial code (each code is one sealed pack), SKU_CODE = the code, QTY = 1.
@@ -884,7 +906,7 @@ function renderPlacement(){
  document.getElementById('pExh').onchange=e=>{PEXH=e.target.value;renderPlacement()};
  document.getElementById('pMin').onchange=e=>{PMIN=e.target.checked;renderPlacement()};
  const sts=[];for(let si=0;si<NS;si++)if((!z||S[si][5]===z)&&(!c||S[si][6]===c))sts.push(si);
- const out=allocate(ks,sts,PMODE,cfgNow(),weights(),{pin,exhaust:PEXH||false,minSW:PMIN?null:0});
+ const out=allocate(ks,sts,PMODE,cfgNow(),rawWeights(),{pin,exhaust:PEXH||false,minSW:PMIN?null:0});
  const units=sum(out.map(r=>r.units)),byS={};out.forEach(r=>{byS[r.k]=(byS[r.k]||0)+r.units});
  const noStock=ks.filter(k=>sum(K[k][20])+sum(K[k][21])+K[k][43]+K[k][44]===0);
  document.getElementById('pSum').innerHTML=`<div class="kpi"><div><b>${f0(units)}</b><span>units allocated</span></div><div><b>${new Set(out.map(r=>r.si)).size}</b><span>stores</span></div>
@@ -1100,6 +1122,8 @@ function storeDetail(si){
    <td class="n ${Math.abs(r.d)<.02?'mut':r.d>0?'bad':'good'}">${r.d>0?'+':''}${(r.d*100).toFixed(1)}pp</td><td class="n">${f1(r.io)}</td><td class="n">${r.ao}</td><td class="n ${r.io-r.ao>=1?'warn':''}">${f1(r.io-r.ao)}</td></tr>`).join('')}</tbody></table></details></div>
    <div class="grow">${bars(hh.col,'Colour mix · vs cluster weighted sales share')}</div></div>
   <div class="row"><div class="grow">${bars(hh.sleeve||{},'Sleeve · vs store weighted sales share')}</div></div>
+  <div class="row">${ATTR3.map(([at,,l])=>{const o=hh[at]||{},ks=Object.keys(o).sort((p,q)=>(o[q][0]+o[q][1])-(o[p][0]+o[p][1])).slice(0,8);
+   return `<div class="grow">${ks.length?bars(o,l+' · vs store weighted sales share',ks):`<h3>${l}</h3><div class="mut">No data</div>`}</div>`}).join('')}</div>
   <div class="row"><div class="grow"><div class="bar2" style="justify-content:space-between;margin-top:8px">${radio('pbasis',[['mrp','MRP','Price bands on MRP'],['asp','ASP','Price bands on ASP = 90-day offline revenue ÷ units (selling price if no recent sale)']],PBASIS)}<span class="hint">used for the price filter and the allocation price gaps</span></div>
    ${bars(bandMix(hh),'Price band ('+(PBASIS==='asp'?'ASP':'MRP')+') · vs store weighted sales share',D.bands)}</div>
    <div class="grow">${bars(Object.fromEntries(SZ.map((z,i)=>[z,[hh.size[0][i],hh.size[1][i]]]).filter(x=>x[1][0]||x[1][1])),'Size curve · vs store weighted size sales',SZ.filter((z,i)=>hh.size[0][i]||hh.size[1][i]))}</div></div>
@@ -1113,13 +1137,14 @@ function wireDetail(){const el=document.getElementById('storeDetail');
 
 // ---------------------------------------------------------------- TAB 2 fresh allocation run
 const WLAB={ros:'Expected sell-through',str:'Store STR',mix_gap:'Metafield gap closed',option_gap:'Option gap (fresh)',fill_gap:'Fill room used',
- fresh_need:'Store freshness need',target_gap:'Store behind target',colour_gap:'Colour gap closed',price_gap:'Price-band gap closed',sleeve_gap:'Sleeve gap closed',size_gap:'Size gap closed',cluster:'Cluster sellability',replen_need:'Replen need (SKU tab)'};
+ fresh_need:'Store freshness need',target_gap:'Store behind target',colour_gap:'Colour gap closed',price_gap:'Price-band gap closed',sleeve_gap:'Sleeve gap closed',fit_gap:'Fit gap closed',collar_gap:'Collar gap closed',material_gap:'Material gap closed',size_gap:'Size gap closed',cluster:'Cluster sellability',replen_need:'Replen need (SKU tab)'};
 const WTIP={ros:'Share of the line expected to sell within the days of cover at this store (projected ROS × days ÷ units). The biggest driver: send what will sell',
  str:'Store category sell-through relative to the best store in scope: faster stores rank higher',
  mix_gap:'Share of the line that fills the store\'s metafield-bucket gap (ideal − stock share × base)',option_gap:'1 when it is a fresh line into a store below its ideal option count',
  fill_gap:'Share of the line that fits the store\'s room (fill ceiling on the SKU tab, fresh budget here)',fresh_need:'1 − share of fresh stock at the store: stale stores get new styles first',
  target_gap:'How far the category is behind its MTD target (1 − MTD achievement; 0 when on or above target)',colour_gap:'Share of the line that fills the store\'s colour gap vs cluster sales',
  price_gap:'Share of the line that fills the store\'s price-band gap (adjacent band counts half)',sleeve_gap:'Share of the line that fills the store\'s sleeve gap (full / half sleeve: weighted sales share − stock share)',
+ fit_gap:'Share of the line that fills the store\'s fit gap (weighted sales share − stock share by fit)',collar_gap:'Share of the line that fills the store\'s collar gap (weighted sales share − stock share by collar)',material_gap:'Share of the line that fills the store\'s material gap (weighted sales share − stock share by material)',
  size_gap:'Share of the line\'s units that go into sizes the store is short of vs its weighted size-sales curve',
  cluster:'Top-selling clusters for this SKU first: cluster average projected ROS per store ÷ the best cluster (per store, so big clusters are not favoured). Each store still only takes its own delta',
  replen_need:'Replen lines only: 1 if the style is size-broken at the store, else how far it is below '+D.alloc.days_cover+' days of cover (fast seller)'};
@@ -1299,6 +1324,17 @@ function renderRF(){
  document.getElementById('rfCount').textContent=`${f0(poolSkus().length)} of ${f0(base.length)} fresh-pool SKUs match`;
  runPreview()}
 document.addEventListener('click',e=>{document.querySelectorAll('.msx.open').forEach(m=>{if(!m.contains(e.target)){m.classList.remove('open');OPENMSX=null}})});
+function renderGap(){const el=document.getElementById('rfGap');if(!el)return;const prio=GAPP.mode==='prio',nm=k=>(GAPS.find(x=>x[0]===k)||[,k])[1],w=weights();
+ const out=GAPS.filter(([k])=>!GAPP.order.includes(k));
+ el.innerHTML=`<div class="bar2">${radio('gapp',[['best','Best','Every gap counts at its weight in 6 · Weights; the engine closes whichever gaps add up best'],['prio','Priority','You rank the attributes: #1 gets the biggest share of the gap weight; removed ones are ignored']],GAPP.mode)}${ibtn('gapp')}</div>
+ ${prio?`<div class="chips" style="margin-top:6px">${GAPP.order.map((k,i)=>`<span class="chip" title="Weight ${(w[k]||0).toFixed(3)}">#${i+1} ${nm(k)} <a href="#" data-gu="${i}" title="Up">↑</a> <a href="#" data-gd="${i}" title="Down">↓</a> <a href="#" data-gx="${k}" title="Remove from gap closure">×</a></span>`).join('')}
+  ${out.map(([k,l])=>`<a href="#" class="chip mut" data-ga="${k}" title="Add back to gap closure">+ ${l}</a>`).join('')}</div>`:''}`;
+ wireRadio(el,'gapp',v=>{GAPP.mode=v;renderGap()});
+ const mv=(i,d)=>{const o=GAPP.order,j=i+d;if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];renderGap()};
+ el.querySelectorAll('[data-gu]').forEach(a=>a.onclick=e=>{e.preventDefault();mv(+a.dataset.gu,-1)});el.querySelectorAll('[data-gd]').forEach(a=>a.onclick=e=>{e.preventDefault();mv(+a.dataset.gd,1)});
+ el.querySelectorAll('[data-gx]').forEach(a=>a.onclick=e=>{e.preventDefault();GAPP.order=GAPP.order.filter(k=>k!==a.dataset.gx);renderGap()});
+ el.querySelectorAll('[data-ga]').forEach(a=>a.onclick=e=>{e.preventDefault();GAPP.order.push(a.dataset.ga);renderGap()})}
+renderGap();
 document.getElementById('rfClear').onclick=e=>{e.preventDefault();Object.assign(RF,{wh:'all',ftype:'fresh',live:'',prepack:'',sku:'',mrpMin:'',mrpMax:'',sets:{},maxCol:'all',nrc:'yes'});OPENMSX=null;renderRF()};
 function runPreview(){const el=document.getElementById('aPreview');if(!el)return;const sts=scopeStores(),{per}=budgets(sts),q=per.filter(x=>sum(x[1].cats)>0);
  el.textContent=sts.length?`${sts.length} stores in scope · ${q.length} get fresh units · budget ${f0(sum(q.map(x=>sum(x[1].cats))))} units · ${poolSkus().length} fresh-pool SKUs`:'Pick the stores to run for.';
@@ -1365,6 +1401,7 @@ function summaryData(out,per){
   dim('Colour',x=>h.col[x]?h.col[x][0]:null,x=>(h.col[x]||[0,0])[1],r=>{const cl=W[K[r.k][10]];return (D.palette[CATS[c]]||[]).includes(cl)?cl:'Other'});
   dim('Price',x=>bm[x]?bm[x][0]:null,x=>(bm[x]||[0,0])[1],r=>bandOf(r.k));
   dim('Sleeve',x=>(h.sleeve||{})[x]?h.sleeve[x][0]:null,x=>((h.sleeve||{})[x]||[0,0])[1],r=>W[K[r.k][47]]||'Unknown');
+  for(const [at,i,l] of ATTR3)dim(l,x=>(h[at]||{})[x]?h[at][x][0]:null,x=>((h[at]||{})[x]||[0,0])[1],r=>attrKey(r.k,i));
   {const ad=Array(10).fill(0);rs.forEach(r=>r.split.forEach((u,z)=>ad[z]+=u||0));const Ut=sum(ad);   // size: share of size units
    ad.forEach((u,z)=>{if(!u)return;const b=h.size[0][z],a=h.size[1][z],before=b-a,after=b-(a*St+u)/(St+Ut);if(before>0&&before-Math.abs(after)>0.0005)o.gaps.push(['Size',SZ[z],+(before*100).toFixed(1),+(after*100).toFixed(1),u])})}}
  const stores=[...st.values()].map(o=>({bc:o.bc,units:o.units,fill:[o.base?+(o.net/o.base).toFixed(3):-1,o.base?+((o.net+o.units)/o.base).toFixed(3):-1],
@@ -1560,7 +1597,7 @@ async function doSave(){const d=document.getElementById('saveDlg'),msg=d.querySe
  if(SAVED.some(x=>x.meta.name===name)){let i=2;while(SAVED.some(x=>x.meta.name===name+'_'+i))i++;name+='_'+i}
  const pocs=[...new Set(out.map(r=>String(S[r.si][17]||'').toUpperCase()))];
  const body={meta:{name,date:istDate(),poc:pocs.length===1?pocs[0]:'MULTI',stores:new Set(out.map(r=>r.si)).size,skus:new Set(out.map(r=>r.k)).size,
-  units:sum(out.map(r=>r.units)),by,src:SAVE_SRC},cfg:{built:D.built||'',catMix:CBENCH,share:R.share,sum:summaryData(out,out===LAST?LASTPER:null),weights:weights(),cover:D.alloc.days_cover},lines:freezeLines(out),csv:allocCsv(out),res:blockOf(out,SAVE_SRC)};
+  units:sum(out.map(r=>r.units)),by,src:SAVE_SRC},cfg:{built:D.built||'',catMix:CBENCH,share:R.share,gapClose:{mode:GAPP.mode,order:GAPP.order.slice()},sum:summaryData(out,out===LAST?LASTPER:null),weights:weights(),cover:D.alloc.days_cover},lines:freezeLines(out),csv:allocCsv(out),res:blockOf(out,SAVE_SRC)};
  msg.textContent='Saving…';
  try{const r=await api('allocs',{method:'POST',body:JSON.stringify(body)});SAVED=SAVED.filter(x=>x.id!==r.id);SAVED.unshift({id:r.id,meta:r.meta,exp:r.exp});
   CACHE.set(r.id,{meta:r.meta,cfg:body.cfg,lines:body.lines,csv:body.csv});msg.textContent='';closeSave();renderSaved();
