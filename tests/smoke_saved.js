@@ -140,7 +140,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
       ok(fm && fm.type === 'colour' && fm.value === fv && +fm.bc === bc0 && fm.allocName === 'QC past' && fm.exp > Date.now() / 1000 + 29 * 86400 && !store.get(fk).exp, 'feedback saved as a store rule (SO, allocation name, 30-day expiry in metadata)');
       ok(/ORD1/.test(d.querySelector('#rulesBox').textContent), 'feedback listed in Store rules with its SO');
       const si0 = ev(`S.findIndex(s=>s[0]===${bc0})`);
-      ok(ev(`(()=>{const k=K.findIndex(a=>W[a[10]]==='${fv}');const h=ruleHit(${si0},k);return !!(h&&h.block&&h.block.so==='ORD1')})()`), 'engine follows the feedback rule at that store');
+      ok(ev(`(()=>{const k=K.findIndex(a=>W[a[10]]==='${fv}'&&(!'${fm&&fm.cat||''}'||CATS[a[1]]==='${fm&&fm.cat||''}'));const h=ruleHit(${si0},k);return !!(h&&h.block&&h.block.so==='ORD1')})()`), 'engine follows the feedback rule at that store');
       ev(`RULES.push({id:'lessx1',meta:{bc:${bc0},type:'less',attr:'colour',value:'Black',store:'x'}});indexRules()`);
       ok(ev(`(()=>{const k=K.findIndex(a=>W[a[10]]==='Black');const h=ruleHit(${si0},k);return !!(h&&h.less)})()`), 'send less by attribute value');
       ev(`RULES=RULES.filter(r=>r.id!=='lessx1');indexRules()`);
