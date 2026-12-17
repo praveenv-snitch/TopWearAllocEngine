@@ -173,10 +173,12 @@ DEMAND = {"recency_half_life_days": 365,     # ~1-year half-life (settings.yaml 
           "prior_weight": 3.0,               # shrinkage towards the neighbours' overall index (backtest-tuned)
           "own_weight": 3.0}                 # weight of an old SKU's own store ROS (at >= 30 days live)
 DOI_CAP_STATES = {"KARNATAKA", "DELHI", "HARYANA"}  # WH states: 60 days cap, else 90 (as longtail SQL)
-ALLOC_DEFAULT_WEIGHTS = {"ros": 0.22, "str": 0.10, "mix_gap": 0.11, "option_gap": 0.08, "fill_gap": 0.08,
-                         "fresh_need": 0.04, "target_gap": 0.04, "colour_gap": 0.04, "price_gap": 0.04,
-                         "sleeve_gap": 0.05, "size_gap": 0.05, "cluster": 0.15,   # these 12 add up to 1
-                         "replen_need": 0.10}   # replen_need only scores REPLEN lines (SKU tab)
+# fit / collar / material gaps start at 0.03 each; the other 12 are the earlier weights x 0.91, so the 15 add up to 1
+_W12 = {"ros": 0.22, "str": 0.10, "mix_gap": 0.11, "option_gap": 0.08, "fill_gap": 0.08, "fresh_need": 0.04,
+        "target_gap": 0.04, "colour_gap": 0.04, "price_gap": 0.04, "sleeve_gap": 0.05, "size_gap": 0.05, "cluster": 0.15}
+ALLOC_DEFAULT_WEIGHTS = {**{k: round(v * 0.91, 4) for k, v in _W12.items()},
+                         "fit_gap": 0.03, "collar_gap": 0.03, "material_gap": 0.03,
+                         "replen_need": 0.10}   # replen_need only scores REPLEN lines (SKU tab)   # replen_need only scores REPLEN lines (SKU tab)
 # Size packs (units per size in the order of SIZES). Prepack ratios = prepack_ratio in store_replen_prepack*.sql.
 PACKS = {
     "fresh_set": [1, 2, 3, 3, 2, 1, 0, 0, 0, 0],     # fresh loose: one 12-unit size set XS1 S2 M3 L3 XL2 XXL1
