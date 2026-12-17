@@ -520,16 +520,19 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
    let seqOk=true,oneKey=true;for(const [so,xs] of bySo){const n=xs.map(x=>+x[g('Sale Order Item Code*')].slice(so.length)).sort((a,b)=>a-b);if(n.some((v,i)=>v!==i+1))seqOk=false;
     if(new Set(xs.map(x=>x[g('STORE-CODE*')]+'|'+x[g('Facility Code')]+'|'+x[g('Channel')]+'|'+x[g('Order_Type')])).size>1)oneKey=false}
    const minOk=[...bySo.values()].every(xs=>sum(xs.map(x=>x[g('Item SKU Code*')].startsWith('PP')?(+x[g('Quantity')])*(+x[g('Item SKU Code*')].match(/^PP(\\d+)/)[1]):+x[g('Quantity')]))>=SO_MIN);
-   const codeOk=rows.every(x=>{const uc=D.so.uc[+x[g('STORE-CODE*')]]||{};return x[g('Sales Order Code*')].startsWith(String(uc['Short Name']||'').slice(0,6))&&+x[g('Sales Order Code*')].slice(-5)>=70010});
+   const codeOk=rows.every(x=>{const uc=D.so.uc[+x[g('STORE-CODE*')]]||{};return x[g('Sales Order Code*')].startsWith(String(uc['Short Name']||'').slice(0,6))&&+x[g('Sales Order Code*')].slice(-5)>70000&&+x[g('Sales Order Code*')].slice(-5)<=70000+plan.span});
    const pp=rows.find(x=>x[g('Item SKU Code*')].startsWith('PP')),ppOk=!pp||+pp[g('Quantity')]===1;
+   const held=!rows.some(x=>SO_HOLD.has(+x[g('STORE-CODE*')]));
+   const perStore=new Map();rows.forEach(x=>{const b=x[g('STORE-CODE*')];if(!perStore.has(b))perStore.set(b,new Set());perStore.get(b).add(x[g('Sales Order Code*')])});
+   const distinctPerStore=[...perStore.values()].every(c=>new Set([...c].map(v=>v.slice(-5))).size===c.size);
    const sorted=rows.every((x,i)=>!i||+rows[i-1][g('STORE-CODE*')]<=+x[g('STORE-CODE*')]);
    const btn=!document.getElementById('aSo').disabled,sumHtml=document.getElementById('allocSum').innerHTML,attrs=['Fit','Collar','Material'].every(a=>sumHtml.includes('<h3 title="">'+a+'</h3>'));
-   return JSON.stringify({cols:H.length,first:H[0],last:H[78],orders:res.orders,units:res.units,fileUnits,dropped:res.dropped.reduce((a,d)=>a+d.qty,0),chan,price,seqOk,oneKey,minOk,codeOk,ppOk,sorted,btn,attrs,tat:rows[0][g('Fulfillment Tat')]})})()`));
+   return JSON.stringify({cols:H.length,first:H[0],last:H[78],orders:res.orders,units:res.units,fileUnits,dropped:res.dropped.reduce((a,d)=>a+d.qty,0),chan,price,seqOk,oneKey,minOk,codeOk,ppOk,held,distinctPerStore,sorted,btn,attrs,tat:rows[0][g('Fulfillment Tat')]})})()`));
   console.log('  v23:', JSON.stringify(r));
   ok(r.cols === 79 && r.first === 'Sales Order Code*' && r.last === 'STORE-CODE*', 'SO columns = the SQL FINAL_OUTPUT (79, same order)');
-  ok(r.chan === '_B2B,_B2B,_B2B,_B2C,_B2C,_B2B,_B2B,_B2C,_B2B', 'SO channel by facility, line type and prepack');
-  ok(r.price === '100,100,125,830,650', 'SO selling price: COCO / COFO cost, FOCO +25%, Rohtak MRP −17%, Sikar MRP −35%');
-  ok(r.seqOk && r.oneKey && r.minOk && r.codeOk && r.ppOk && r.sorted, 'SO grouping, item codes 1..n, 15-unit minimum, codes, prepack qty 1, sorted by store');
+  ok(r.chan === '_B2B,_B2B,_B2B,,,_B2B,_B2B,,_B2B', 'SO channel by facility, line type and prepack (B2C = plain channel)');
+  ok(r.price === '100,100,125,125,100', 'SO selling price: cost, FOCO +25% (no MRP rule)');
+  ok(r.seqOk && r.oneKey && r.minOk && r.codeOk && r.ppOk && r.held && r.distinctPerStore && r.sorted, 'SO grouping, item codes 1..n, 15-unit minimum, codes, prepack qty 1, sorted by store');
   ok(r.units + r.dropped === r.fileUnits, 'SO units + dropped = allocation file units');
   ok(r.btn && r.attrs, 'Download SO button; summary shows Fit / Collar / Material'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
