@@ -335,7 +335,7 @@ console.log('  store order:', JSON.stringify(v11m));
 ok(v11m.even.stores >= v11m.best.stores, 'even spread reaches at least as many stores');
 ok(v11m.prioRanksInOrder, 'priority: higher store served first');
 ok(v11m.rulesE === 0 && v11m.rulesP === 0, 'no shared stock / pack rules in even + priority');
-const v11d = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0,300),sts=[...Array(NS).keys()],{m}=budgets(sts),si0=[...m.keys()][0]>>1;
+const v11d = JSON.parse(ev(`(()=>{const ks=Object.keys(POOL).map(Number).slice(0,300),sts=[...Array(NS).keys()],{m}=budgets(sts),si0=[...m].sort((p,q)=>q[1]-p[1])[0][0]>>1;   // the store with the biggest budget, so a 24-unit set fits
   PLAN.set(si0,{d:24});const o=allocate(ks,[si0],'fresh',{...cfgNow(),setsOf},weights(),{fresh:true,budget:m});PLAN.clear();
   const L=o.filter(r=>r.packType==='LOOSE'&&!PLUS_RE.test(K[r.k][0])),P=o.filter(r=>r.packType==='PREPACK');
   return JSON.stringify({lines:o.length,loose:L.length,looseOk:L.every(r=>D.packs.fresh_set.every((x,i)=>r.split[i]===2*x)),pp:P.length,ppOk:P.every(r=>r.packs===4)})})()`));
@@ -513,7 +513,7 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
 // --- v23: Download SO (format, channel, price, grouping, minimum) and summary attributes
 { const r = JSON.parse(ev(`(()=>{R.scope='filtered';R.units='auto';R.cat='both';R.order='even';runUI();document.getElementById('aRun').click();const csv=allocCsv(LAST),plan=soPlan(csv),res=plan.build(70000);
    const H=csvSplit(res.csv[0]),g=n=>H.indexOf(n),rows=res.csv.slice(1).map(csvSplit),fh=csvSplit(csv[0]),fr=csv.slice(1).map(csvSplit),fi=n=>fh.indexOf(n);
-   const fileUnits=sum(fr.map(c=>c[fi('ITEM_TYPE')]==='PREPACK'?(+c[fi('QTY')])*(+c[fi('PREPACK_DEPTH')]):+c[fi('QTY')]));
+   const fileUnits=sum(fr.filter(c=>!SO_HOLD.has(+c[fi('BRANCH_CODE')])).map(c=>c[fi('ITEM_TYPE')]==='PREPACK'?(+c[fi('QTY')])*(+c[fi('PREPACK_DEPTH')]):+c[fi('QTY')]));   // held stores get no SO
    const chan=[['SAPL-NORTH-TAURU',0,'FRESH'],['SAPL-NORTH-TAURU',0,'RPL'],['SAPL-NORTH-TAURU',1,'FRESH'],['SAPL-WH1',0,'FRESH'],['SAPL-WH1',0,'RPL'],['SAPL-WH1',1,'FRESH'],['SAPL-WH2',0,'FRESH'],['SAPL-WH2',0,'RPL'],['SAPL-WH2',1,'RPL']].map(([f,p,t])=>soChan(f,!!p,t)).join();
    const price=[soPrice(14,'SNITCH - COCO - X',100,999).p,soPrice(16,'SNITCH - COFO - X',100,999).p,soPrice(12,'SNITCH - FOCO - X',100,999).p,soPrice(199,'SNITCH - FOCO - ROHTAK',100,1000).p,soPrice(166,'SNITCH - FOFO - SIKAR',100,1000).p].map(v=>+v.toFixed(2)).join();
    const bySo=new Map();rows.forEach(x=>{const so=x[g('Sales Order Code*')];if(!bySo.has(so))bySo.set(so,[]);bySo.get(so).push(x)});
@@ -533,7 +533,50 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
   ok(r.chan === '_B2B,_B2B,_B2B,,,_B2B,_B2B,,_B2B', 'SO channel by facility, line type and prepack (B2C = plain channel)');
   ok(r.price === '100,100,125,125,100', 'SO selling price: cost, FOCO +25% (no MRP rule)');
   ok(r.seqOk && r.oneKey && r.minOk && r.codeOk && r.ppOk && r.held && r.distinctPerStore && r.sorted, 'SO grouping, item codes 1..n, 15-unit minimum, codes, prepack qty 1, sorted by store');
-  ok(r.units + r.dropped === r.fileUnits, 'SO units + dropped = allocation file units');
+  ok(r.units + r.dropped === r.fileUnits, 'SO units + dropped = allocation file units (held stores excluded)');
   ok(r.btn && r.attrs, 'Download SO button; summary shows Fit / Collar / Material'); }
+// --- v24: set ratio 0 = size not needed, Edge sizes optional, specific reasons
+{ const r = JSON.parse(ev(`(()=>{const sts=[...Array(NS).keys()];let hit=null;
+   for(let k=0;k<K.length&&!hit;k++){const p=POOL[k];if(!p||PLUS_RE.test(K[k][0]))continue;for(const z of [0,1]){const L=p[2+z];if(L[5]===0&&[1,2,3,4].every(i=>L[i]>=3)&&p[1][z]>0){
+     const si=sts.find(si=>S[si][5]===(z?'SOUTH':'NORTH')&&!STOCK[si*K.length+k]&&D.health[si][K[k][1]]);if(si!=null){hit={k,z,si};break}}}}
+   if(!hit)return JSON.stringify({skip:true});const {k,si}=hit,c0={...cfgNow()};
+   const pl=()=>{const p=freshPool(k);p.packs=[0,0];return p};
+   const def=buildLine(k,si,'FRESH',pl(),1,c0),defWhy=BLW.slice();
+   const zr=buildLine(k,si,'FRESH',pl(),1,{...c0,looseOf:()=>[0,2,2,2,2,0,0,0,0,0]});
+   const ed=buildLine(k,si,'FRESH',pl(),1,{...c0,looseOf:()=>[1,2,2,2,2,1,0,0,0,0],edgeOpt:true});
+   const txt=skuWhyLines({n:{stock:3,demand:2},bl:defWhy}).map(x=>x.t).join(' | ');
+   return JSON.stringify({sku:K[k][0],def:!!def,why:defWhy.map(b=>b.c+':'+b.sz.join(',')).join(';'),zr:zr&&zr.split.slice(0,6).join(':'),zrZero:zr&&zr.zero.join(','),
+    ed:ed&&ed.split.slice(0,6).join(':'),edMiss:ed&&ed.miss.join(','),note:ed?lineSzNote(ed):'',chk:ed?lineCheck(ed):'',txt,
+    pr:[parseRatio('0:2:2:2:2:0'),parseRatio('1:2:3'),parseRatio('')].map(x=>JSON.stringify(x)).join(' ')})})()`));
+  console.log('  v24:', JSON.stringify(r));
+  if (!r.skip) {
+    ok(!r.def && /size:.*5/.test(r.why), 'default set: no line when XXL is not on hand, reason names XXL');
+    ok(r.zr === '0:2:2:2:2:0' && r.zrZero === '0,5', 'ratio 0 = size not needed: only sizes with a ratio are sent');
+    ok(/:0$/.test(r.ed) && r.edMiss.includes('5') && /left out/.test(r.note) && /edge sizes optional/.test(r.chk), 'Edge sizes optional: pivotal sizes sent, XXL left out and flagged');
+    ok(/full size set not possible: .*XXL 0 on hand/.test(r.txt) && /Edge sizes optional/.test(r.txt) && /projected demand/.test(r.txt), 'specific reason text instead of the catch-all');
+  }
+  ok(r.pr === '[0,2,2,2,2,0] false null', 'ratio input validation'); }
+// --- v25: Global / Cluster offline health, drill-down, store slide-over, actions
+{ const r = JSON.parse(ev(`(()=>{tabGo('health');GH.view='global';GH.val=null;GH.clus=null;ghRender();const o=document.getElementById('ghOut');
+   const dims=o.querySelectorAll('.ghd').length,chips=o.querySelectorAll('.ghc').length,hidden=document.getElementById('hStoresCard').style.display==='none',acts=o.querySelectorAll('.act').length;
+   const c=o.querySelector('.ghc');c.click();const drill=!!document.getElementById('ghDrill'),causes=document.querySelectorAll('#ghDrill .cause').length,crumb=document.getElementById('ghCrumb').textContent;
+   const ct=[...document.querySelectorAll('#ghDrill .cause')].map(x=>x.textContent).join(' | ');
+   const st=document.querySelector('#ghDrill .hb[data-gs]');let ov=false,under=false,detail=false,closed=false;
+   if(st){st.click();ov=document.getElementById('ghOv').classList.contains('on');under=!!document.getElementById('ghDrill');detail=!!document.querySelector('#ghOvBody #storeDetail .kpi');
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));closed=!document.getElementById('ghOv').classList.contains('on')&&!!document.getElementById('ghDrill')}
+   const hash=location.hash.startsWith('#gh/global/');
+   GH.view='cluster';GH.val=null;ghRender();const cells=document.querySelectorAll('#ghOut td.ghcell').length,cell=document.querySelector('#ghOut td.ghcell[data-gcl]');
+   let cl=false;if(cell){cell.click();cl=!!GH.clus&&!!document.getElementById('ghDrill')}
+   GH.view='global';GH.clus=null;GH.val=null;ghRender();const a=document.querySelector('#ghOut [data-ga="alloc"]');let went=false;if(a){a.click();went=document.getElementById('t-alloc').classList.contains('on')}
+   tabGo('health');GH.view='stores';ghRender();const back=document.getElementById('hStoresCard').style.display==='';
+   return JSON.stringify({dims,chips,hidden,acts,drill,causes,crumb,ct:ct.slice(0,300),ov,under,detail,closed,hash,cells,cl,hasAlloc:!!a,went,back})})()`));
+  console.log('  v25:', JSON.stringify(r));
+  ok(r.dims === 8 && r.chips > 5 && r.hidden, 'Global view: 8 attribute totals + heatmap chips, store table hidden');
+  ok(r.drill && r.causes > 0 && /›/.test(r.crumb) && /(Shortage in|No .* stock in|Stock exists but not allocated yet|Overall)/.test(r.ct), 'drill-down: contributing stores + specific cause messages + breadcrumb');
+  ok(r.ov && r.under && r.detail && r.closed, 'store opens in a slide-over without closing the global view; Esc closes it');
+  ok(r.hash, 'view state kept in the URL hash');
+  ok(r.cells > 0 && r.cl, 'Cluster view: cluster x value heatmap, a cell drills into cluster + value');
+  ok(!r.hasAlloc || r.went, 'Allocate action jumps to the Allocation Engine');
+  ok(r.acts > 0 && r.back, 'global action items; back to the Stores view'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
