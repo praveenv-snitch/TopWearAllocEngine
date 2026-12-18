@@ -108,6 +108,24 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
 .kpi+.row,.kpi+h3{margin-top:12px}h3:first-child{margin-top:0}.scroll{margin-top:8px}
 #skuTip{display:none;position:fixed;z-index:60;width:180px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 8px 24px #0003;pointer-events:none;font-size:11px;color:var(--mut)}
 #skuTip img{width:100%;height:220px;object-fit:cover;border-radius:6px;background:#eef0f4;display:block;margin-bottom:4px}
+.ghbar{justify-content:space-between;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}.crumb{font-size:13px}.crumb a{color:var(--acc);cursor:pointer}.crumb .sep{color:var(--mut);margin:0 6px}
+.ghdims{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px;margin:6px 0 12px}
+.ghd{position:relative;text-align:left;border:1px solid var(--line);border-radius:9px;background:#fff;padding:6px 8px 9px;cursor:pointer;overflow:hidden}.ghd span{display:block;font-size:11px;color:var(--mut)}.ghd b{font-size:16px}
+.ghd i{position:absolute;left:0;bottom:0;height:3px;background:var(--bad);border-radius:0 3px 3px 0}.ghd:hover,.ghd.on{border-color:var(--acc)}.ghd.on{background:#eef2ff}
+.ghheat{display:grid;grid-template-columns:96px 1fr;gap:8px 12px;align-items:start}.ghl{font-size:12px;color:var(--mut);padding-top:4px}.ghl.on{color:var(--acc);font-weight:700}
+.ghchips{display:flex;flex-wrap:wrap;gap:5px}.ghc{border:1px solid #0000;border-radius:8px;padding:3px 8px;font-size:12px;cursor:pointer;transition:transform .08s}.ghc b{margin-left:6px}
+.ghc:hover{transform:translateY(-1px);box-shadow:0 2px 8px #0002}.ghc.on{outline:2px solid var(--acc);outline-offset:1px}
+.ghtbl td.ghcell{cursor:pointer}.ghtbl td.ghcell:hover{outline:2px solid var(--acc)}
+.ghgrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px}@media(max-width:900px){.ghgrid{grid-template-columns:1fr}}
+.hb{display:grid;grid-template-columns:minmax(120px,1.3fr) 1fr 92px;gap:8px;align-items:center;font-size:12px;padding:3px 6px;border-radius:6px;cursor:pointer}.hb:hover{background:#f5f8ff}
+.hb .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hb .tr{height:10px;background:#eef0f4;border-radius:5px;overflow:hidden}.hb .tr i{display:block;height:100%;background:var(--bad);border-radius:5px}.hb .n{text-align:right}
+.cause{padding:7px 10px;border-radius:8px;margin:5px 0;font-size:13px;border-left:3px solid}.cause.bad{background:#fdecea;border-color:var(--bad)}.cause.good{background:#e8f5ee;border-color:var(--good)}
+.cause.warn{background:#fff6e0;border-color:var(--warn)}.cause.mut{background:#f3f4f6;border-color:#cbd2dc}
+.act{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin:6px 0;background:#fff;font-size:13px}.act:hover{border-color:var(--acc)}
+.pri{font-size:11px;font-weight:700;color:#fff;border-radius:6px;padding:2px 7px;margin-right:4px}.pri.good{background:var(--good)}.pri.bad{background:var(--bad)}.pri.warn{background:var(--warn)}.pri.mut{background:#64748b}
+#ghOvBg{position:fixed;inset:0;background:#0f172a55;z-index:55;display:none}#ghOvBg.on{display:block}
+#ghOv{position:fixed;top:0;right:0;bottom:0;width:min(1180px,94vw);background:var(--bg);box-shadow:-10px 0 30px #0003;z-index:56;overflow:auto;padding:12px 14px;transform:translateX(102%);transition:transform .22s ease}
+#ghOv.on{transform:none}.ghovh{justify-content:space-between;position:sticky;top:-12px;background:var(--bg);padding:6px 0 8px;z-index:2}
 .how{background:#f8f9fb;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}.how ol{margin:4px 0 0 18px;padding:0}
 </style></head><body>
 <header><h1 class="brand"><!--LOGO--><span class="logo" title="Snitch"><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round">
@@ -128,8 +146,10 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
 </section>
 <!-- ================= TAB 2 ================= -->
 <section class="tab" id="t-health">
- <div class="card"><div class="filters" id="f2"></div><div class="hint" id="fNote" style="margin-top:6px"></div></div>
- <div class="card"><h2>Store Health</h2><div class="bar2" id="cbenchBox" style="margin:0 0 10px"></div><div class="hint">Click a store row (or pick exactly one store in the Stores filter) to open its detail. Hover a column header for its formula.
+ <div class="card"><div class="filters" id="f2"></div><div class="hint" id="fNote" style="margin-top:6px"></div>
+  <div class="bar2 ghbar"><div id="ghSeg"></div><div class="crumb" id="ghCrumb"></div></div></div>
+ <div id="ghOut"></div>
+ <div class="card" id="hStoresCard"><h2>Store Health</h2><div class="bar2" id="cbenchBox" style="margin:0 0 10px"></div><div class="hint">Click a store row (or pick exactly one store in the Stores filter) to open its detail. Hover a column header for its formula.
   Net stock after JIT / IST comes from STORE_CATEGORY_DELTA (size_category_meta_delta_offline). Stores without a base stock or a mapped cluster are excluded.</div>
   <div class="scroll" id="healthTbl"></div></div>
  <div id="storeDetail"></div>
@@ -142,7 +162,8 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
    <div><h3>1 · Stores</h3><div id="rScope"></div><div id="rScopeSel" style="margin-top:6px"></div></div>
    <div><h3>2 · Units</h3><div id="rUnits"></div><div id="rUnitsSel" style="margin-top:6px"></div></div>
    <div><h3>3 · Category</h3><div id="rCat"></div></div>
-   <div><h3>4 · Cover &amp; store order</h3><label title="Days of projected sales a line should cover; also the demand bar a fresh line must clear">Days of cover <input id="aCover" type="number" style="width:60px"></label><div id="rOrder" style="margin-top:8px"></div></div>
+   <div><h3>4 · Cover &amp; store order</h3><label title="Days of projected sales a line should cover; also the demand bar a fresh line must clear">Days of cover <input id="aCover" type="number" style="width:60px"></label>
+    <label style="display:block;margin-top:6px" title="Only allocates pivotal sizes when XS / XXL are not on hand: the missing edge size is left out (never substituted) and the line is flagged. Every other size in the set ratio must still be on hand. Set a size to 0 in a store's ratio (Store plan) when it is not needed at all"><input type="checkbox" id="aEdge"> Edge sizes optional <span class="hint">· only allocates pivotal sizes</span></label><div id="rOrder" style="margin-top:8px"></div></div>
   </div>
   <div id="rPlan"></div>
   <div class="fbox"><div class="fhead"><h3 style="margin:0">5 · SKU filters <span class="mut" style="text-transform:none">(optional, narrows the fresh pool)</span></h3>
@@ -302,6 +323,35 @@ const fillRoom=(si,c,ceil)=>{const h=D.health[si][c];return h&&h.base?Math.floor
 // sizes of a line; on a prepack line the loose units added to complete the set are red (.szx)
 const szHtml=r=>{const ex=r.packType==='PREPACK'&&r.extra||null;return r.split.map((x,i)=>x?(ex&&ex[i]?`<span class="szx">${SZ[i]}:${x}</span>`:SZ[i]+':'+x):'').filter(Boolean).join(' ')};
 const szTxt=a=>a?a.map((x,i)=>x?SZ[i]+':'+x:'').filter(Boolean).join(' '):'';
+const ZN=z=>z?'South':'North',szList=a=>(a||[]).map(i=>SZ[i]).join(' / ');
+// line notes: sizes not given because the set ratio has 0 for them, and edge sizes left out (Edge sizes optional)
+const lineSzNote=r=>(r.zero&&r.zero.length?` <span class="mut" title="Set ratio ${esc(r.rt||'')} (XS:S:M:L:XL:XXL): a 0 means the size is not needed">· ratio ${esc(r.rt||'')}, no ${szList(r.zero)}</span>`:'')
+ +(r.miss&&r.miss.length?` <span class="warn" title="Edge sizes optional: not on hand in ${ZN(r.z)} WH, so only the pivotal sizes were sent">⚠ ${szList(r.miss)} left out</span>`:'');
+const lineCheck=r=>r.miss&&r.miss.length?'NOTE: '+szList(r.miss)+' not on hand in '+ZN(r.z)+' WH - left out (edge sizes optional)':'';
+function ratioNote(out){const z=out.filter(r=>r.zero&&r.zero.length),m=out.filter(r=>r.miss&&r.miss.length);let h='';
+ const grp=(rs,f)=>{const g=new Map();rs.forEach(r=>{const key=f(r);g.set(key,(g.get(key)||0)+1)});return [...g]};
+ if(z.length)h+=`<div class="hint" style="margin-top:6px">Allocated as per the set ratio: ${grp(z,r=>'ratio '+r.rt+' → '+szList(r.zero)+' not given').map(([t,n])=>`<b>${esc(t)}</b> on ${n} line${n>1?'s':''}`).join(' · ')}. A 0 in the ratio means the size is not needed.</div>`;
+ if(m.length)h+=`<div class="warn" style="margin-top:6px">Edge sizes optional, only pivotal sizes sent: ${grp(m,r=>szList(r.miss)+' not on hand in '+ZN(r.z)+' WH').map(([t,n])=>`${esc(t)}, left out on ${n} line${n>1?'s':''}`).join(' · ')}.</div>`;
+ return h}
+// per-SKU reasons a store x SKU line was not sent (allocate opts.why)
+const WHY_TXT={carried:'already carry it (Fresh mode skips them)',demand:'projected demand too low for a fresh line',rule:'blocked by a store rule',gate:'not eligible for replen (Store_Replen gate: sell-through / core / exclusion)',
+ catfull0:'Shirts already at the fill ceiling',catfull1:'T-shirts already at the fill ceiling',colours:'colours-per-style cap reached',min:'under the minimum units per store per WH',
+ big:'size set bigger than the room left',doi:'would sit beyond the store DOI cap',family:'colour family does not fit the room',exh:'exhaust prepacks only (loose stays in the WH)',late:'stock or room used by better lines first'};
+function skuWhyLines(o){const res=[],ns=o.n.stock||0;
+ if(ns){const by=new Map();for(const b of o.bl){const key=b.z+'|'+b.c+'|'+b.sz.join(',');if(!by.has(key))by.set(key,{...b,n:0});by.get(key).n++}
+  const it=[...by.values()].sort((p,q)=>q.n-p.n),sz=it.filter(b=>b.c==='size');
+  const parts=it.slice(0,4).map(b=>b.c==='size'?b.sz.map((i,j)=>`${SZ[i]} ${b.have[j][0]} on hand (set needs ${b.have[j][1]})`).join(', ')+' in '+ZN(b.z)+' WH'
+   :b.c==='fso'?'no full-size option left in '+ZN(b.z)+' WH':b.c==='empty'?'no loose stock in '+ZN(b.z)+' WH':'fewer than 3 of 3XL–6XL in '+ZN(b.z)+' WH');
+  const sizes=[...new Set(sz.flatMap(b=>b.sz))],edge=sizes.length&&sizes.every(i=>EDGE.includes(i));
+  res.push({cls:'warn',t:`${ns} store${ns>1?'s':''}: full size set not possible: ${parts.join('; ')||'no stock in the zone WH'}.`
+   +(sizes.length?(edge?` Turn on <b>Edge sizes optional</b> or set ${szList(sizes)} to 0 in the ratio.`:` Set ${szList(sizes)} to 0 in the ratio to send without ${sizes.length>1?'them':'it'}.`):'')})}
+ for(const [w,n] of Object.entries(o.n).filter(([w])=>w!=='stock').sort((p,q)=>q[1]-p[1]))res.push({cls:'mut',t:`${n} store${n>1?'s':''}: ${WHY_TXT[w]||w}`});
+ return res}
+function skuWhyHtml(out,ks,byS){if(!out.skuWhy)return '';let h='';
+ for(const k of ks){const o=out.skuWhy.get(k);if(!o)continue;const ls=skuWhyLines(o);if(!ls.length)continue;const li=ls.map(l=>`<li class="${l.cls}">${l.t}</li>`).join('');
+  h+=byS[k]?`<details class="wexp"><summary>${K[k][0]}: why not more stores</summary><ul style="margin:4px 0 0 18px">${li}</ul></details>`
+   :`<div class="warn" style="margin-top:6px"><b>${K[k][0]}: nothing allocated.</b><ul style="margin:4px 0 0 18px">${li}</ul></div>`}
+ return h}
 // Gap closure priority (SKU filters): 'best' = every gap at its weight from 6 · Weights; 'prio' = the same total gap weight
 // shared by rank over the kept attributes (#1 of n gets n parts … the last 1 part), removed attributes get 0
 const GAPS=[['mix_gap','Meta'],['colour_gap','Colour'],['price_gap','Price'],['sleeve_gap','Sleeve'],['size_gap','Size'],['fit_gap','Fit'],['collar_gap','Collar'],['material_gap','Material']];
@@ -363,7 +413,10 @@ function replenNeed(k,si){
 // size check after replen: stock + JIT + this line must cover min_sizes sizes (min_sizes_plus for plus styles)
 const replenSizesOk=(k,si,split)=>{const st=STOCK[si*K.length+k],have=st&&st[9]?st[9]:Array(10).fill(0),rc=D.replenCfg;
  return split.filter((v,i)=>v+(have[i]||0)>0).length>=(PLUS_RE.test(K[k][0])?rc.min_sizes_plus:rc.min_sizes)};
-function buildLine(k,si,type,pool,p,cfg){
+// Why the last buildLine call returned null, per zone tried: {z, c:'size'|'fso'|'empty'|'plus', sz:[size idx], have:[[on hand, needed]]}
+let BLW=[];const blWhy=(z,c,sz,have)=>{BLW.push({z,c,sz:sz||[],have:have||[]})};
+const EDGE=[0,5];   // XS, XXL: the sizes "Edge sizes optional" may leave out
+function buildLine(k,si,type,pool,p,cfg){BLW=[];
  const a=K[k],plus=PLUS_RE.test(a[0]),depth=pool.depth,ratio=depth?D.packs.prepack[String(depth)]:null;
  const pref=zoneWh(S[si][5]),order=pref<0?(poolUnits(pool,0)>=poolUnits(pool,1)?[0,1]:[1,0]):type==='REPLEN'||cfg.ownOnly?[pref]:[pref,1-pref];   // replen: own zone WH only; ownOnly = first pass
  const need=type==='REPLEN'?replenNeed(k,si):null,mx=D.replenCfg.max_size,ns=type==='FRESH'&&cfg.setsOf?cfg.setsOf(si):1;   // fresh: sets per style from the store's depth
@@ -377,19 +430,28 @@ function buildLine(k,si,type,pool,p,cfg){
     if(n>0&&!replenSizesOk(k,si,ratio.map(x=>x*n)))n=0}
    if(n>0){
     // fresh: 2 packs (e.g. S2 M4 L4 XL2) + loose units for the set sizes the pack doesn't carry (XS 1, XXL 1), when on hand
-    const extra=Array(10).fill(0);
-    if(type==='FRESH'){const set=plus?D.packs.fresh_set_plus:D.packs.fresh_set,L=pool.loose[z];set.forEach((x,i)=>{if(x>0&&!ratio[i])extra[i]=Math.min(x*ns,L[i]||0)})
-     if(!plus&&set.some((x,i)=>x>0&&!ratio[i]&&extra[i]<x*ns))continue}    // complete set or no line: the WH lacks the loose XS / XXL this pack needs
-    return {z,fallback:pref>=0&&z!==pref,packType:'PREPACK',packs:n,depth,extra,sets:type==='FRESH'?ns:0,split:ratio.map((x,i)=>x*n+extra[i]),units:n*depth+sum(extra)}}
+    const extra=Array(10).fill(0);let miss=[],zero=[];
+    if(type==='FRESH'){const set=plus?D.packs.fresh_set_plus:D.packs.fresh_set,L=pool.loose[z],cs=!plus&&cfg.looseOf?cfg.looseOf(si):null;   // cs: custom ratio, a 0 = size not needed
+     if(cs)zero=SZ6.filter(i=>!cs[i]);
+     const want=i=>set[i]>0&&!ratio[i]&&!(cs&&!cs[i]);
+     set.forEach((x,i)=>{if(want(i))extra[i]=Math.min(x*ns,L[i]||0)});
+     const lack=plus?[]:set.map((x,i)=>i).filter(i=>want(i)&&extra[i]<set[i]*ns);
+     if(lack.length){if(cfg.edgeOpt&&lack.every(i=>EDGE.includes(i))){lack.forEach(i=>extra[i]=0);miss=lack}        // edge sizes optional: send the packs without them
+      else{blWhy(z,'size',lack,lack.map(i=>[L[i]||0,set[i]*ns]));continue}}}    // complete set or no line: the WH lacks the loose XS / XXL this pack needs
+    return {z,fallback:pref>=0&&z!==pref,packType:'PREPACK',packs:n,depth,extra,miss,zero,rt:type==='FRESH'&&!plus&&cfg.looseOf?cfg.looseOf(si).slice(0,6).join(':'):'',sets:type==='FRESH'?ns:0,split:ratio.map((x,i)=>x*n+extra[i]),units:n*depth+sum(extra)}}
   }
-  const L=pool.loose[z];if(!sum(L))continue;let split;
+  const L=pool.loose[z];if(!sum(L)){if(type==='FRESH')blWhy(z,'empty');continue}let split,miss=[],zero=[];
   if(type==='FRESH'){
    const nsL=!plus&&cfg.looseOf?Math.max(1,Math.ceil(sum(cfg.looseOf(si))/12)):ns;
-   if(pool.fso&&pool.fso[z]<nsL)continue;                                  // fresh pool: one full size option per 12 units
+   if(pool.fso&&pool.fso[z]<nsL){blWhy(z,'fso');continue}                  // fresh pool: one full size option per 12 units
    const set=!plus&&cfg.looseOf?cfg.looseOf(si):(plus?D.packs.fresh_set_plus:D.packs.fresh_set).map(x=>x*ns);split=set.map((x,i)=>Math.min(x,L[i]));
-   if(plus?[6,7,8,9].filter(i=>split[i]>=set[i]).length<3:set.some((x,i)=>split[i]<x))continue}        // full set XS1 S2 M3 L3 XL2 XXL1 or nothing
+   if(!plus&&cfg.looseOf)zero=SZ6.filter(i=>!set[i]);                       // ratio 0 = size not needed: never sent, never required
+   if(plus){if([6,7,8,9].filter(i=>split[i]>=set[i]).length<3){blWhy(z,'plus');continue}}
+   else{let lack=set.map((x,i)=>i).filter(i=>split[i]<set[i]);              // every size with a ratio must be on hand (full set or nothing)
+    if(lack.length&&cfg.edgeOpt&&lack.every(i=>EDGE.includes(i))&&set.some((x,i)=>x>0&&!EDGE.includes(i))){lack.forEach(i=>split[i]=0);miss=lack;lack=[]}   // edge sizes optional: pivotal sizes only
+    if(lack.length){blWhy(z,'size',lack,lack.map(i=>[L[i]||0,set[i]]));continue}}}
   else{split=need.map((x,i)=>Math.min(x,L[i]));if(!sum(split)||!replenSizesOk(k,si,split))continue}
-  return {z,fallback:pref>=0&&z!==pref,packType:'LOOSE',packs:0,depth:0,sets:type==='FRESH'?(!plus&&cfg.looseOf?Math.max(1,Math.ceil(sum(split)/12)):ns):0,split,units:sum(split)};
+  return {z,fallback:pref>=0&&z!==pref,packType:'LOOSE',packs:0,depth:0,miss,zero,rt:type==='FRESH'&&!plus&&cfg.looseOf?cfg.looseOf(si).slice(0,6).join(':'):'',sets:type==='FRESH'?(!plus&&cfg.looseOf?Math.max(1,Math.ceil(sum(split)/12)):ns):0,split,units:sum(split)};
  }
  return null;
 }
@@ -470,7 +532,7 @@ function allocate(ks,sts,mode,cfg,w,opts){opts=opts||{};const min=opts.minSW!=nu
   for(const key of low)if(!seen.has(key)){seen.add(key);const [si,fac]=key.split('|');whHeld.push({si:+si,fac,units:u.get(key)})}
   out.forEach((r,i)=>{if(FS[i].some(x=>low.has(r.si+'|'+x.fac)))banL.add(r.si*K.length+r.k)})}     // drop those lines, re-run: the stock goes elsewhere
  if(min>0)for(let g=0;g<10;g++){const {FS,low}=lowOf(out);if(!low.size)break;                         // safety: never ship a store x facility below the minimum
-  const keep=out.filter((r,i)=>!FS[i].some(x=>low.has(r.si+'|'+x.fac)));for(const k of ['ruleSkips','replenHeld','ruleLess','why','pre'])keep[k]=out[k];out=keep}
+  const keep=out.filter((r,i)=>!FS[i].some(x=>low.has(r.si+'|'+x.fac)));for(const k of ['ruleSkips','replenHeld','ruleLess','why','pre','skuWhy'])keep[k]=out[k];out=keep}
  out.whHeld=whHeld;out.minSW=min;return out}
 function allocate1(ks,sts,mode,cfg,w,opts){
  opts=opts||{};
@@ -488,17 +550,18 @@ function allocate1(ks,sts,mode,cfg,w,opts){
  let maxStr=0;for(const si of sts)for(const c of [0,1]){const h=D.health[si][c];if(h)maxStr=Math.max(maxStr,h.str)}
  const skips=[],held=[],cand=[],minP=opts.fresh?(D.fresh.min_proj_30d||2)/30:0,clusOf=new Map();
  const clusterFactor=(k,si)=>{if(!clusOf.has(k))clusOf.set(k,clusterRank(k).fac);return clusOf.get(k).get(S[si][6])||0};
- const PRE=new Map(),pre=(si,w)=>{const o=PRE.get(si)||{};o[w]=(o[w]||0)+1;PRE.set(si,o)};   // per store: lines that never became candidates
+ const PRE=new Map(),PREK=new Map(),pre=(si,w,k)=>{const o=PRE.get(si)||{};o[w]=(o[w]||0)+1;PRE.set(si,o);
+  if(k!=null){const q=PREK.get(k)||{};q[w]=(q[w]||0)+1;PREK.set(k,q)}};   // per store (and per SKU): lines that never became candidates
  for(const k of ks){if(!poolOf(k))continue;for(const si of sts){
   const f=storeFactors(si,k);if(!f)continue;f.clus=clusterFactor(k,si);const has=!!STOCK[si*K.length+k];
   const type=mode==='fresh'?'FRESH':mode==='replen'?'REPLEN':(has?'REPLEN':'FRESH');
-  if(type==='FRESH'&&has){pre(si,'carried');continue}if(type==='REPLEN'&&!has)continue;
+  if(type==='FRESH'&&has){pre(si,'carried',k);continue}if(type==='REPLEN'&&!has)continue;
   if(opts.ftype){const rp=REPEAT.has(si*K.length+k);if(opts.ftype==='fresh'&&rp||opts.ftype==='repeat'&&!rp)continue}
   {const m=(D.health[si][f.c]||{mix:{}}).mix[f.mk];f.hot=!!m&&(m[2]||0)>(m[0]||0)}           // metafield sells above its ideal share
   if(type==='REPLEN'){const key=si*K.length+k,rp=RPL.get(key);       // replen: Store_Replen gate + own-SKU ROS only
    if(!rp){held.push({si,k,why:RPL_NO.get(key)||5});continue}f.p=rp.ros;f.ev=3;f.core=rp.core}
-  else if(f.p*cfg.cover<2||f.p<minP){pre(si,'demand');continue}          // not enough projected demand for this fresh line
-  const rh=ruleHit(si,k);if(rh&&rh.block){skips.push({si,k,rule:rh.block});pre(si,'rule');continue}          // store rule: never sent here
+  else if(f.p*cfg.cover<2||f.p<minP){pre(si,'demand',k);continue}          // not enough projected demand for this fresh line
+  const rh=ruleHit(si,k);if(rh&&rh.block){skips.push({si,k,rule:rh.block});pre(si,'rule',k);continue}          // store rule: never sent here
   cand.push({k,si,f,type,has,less:rh&&rh.less||null})}}
  const heap=[],push=x=>{heap.push(x);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p].v>=heap[i].v)break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}},
   pop=()=>{const t=heap[0],l=heap.pop();if(heap.length){heap[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<heap.length&&heap[a].v>heap[m].v)m=a;if(b<heap.length&&heap[b].v>heap[m].v)m=b;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return t};
@@ -506,7 +569,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
  const famFull=(si,k)=>{const st=famSent.get(si+'|'+famOf(k));return st&&!st.has(k)&&st.size>=maxC};
  const taken=new Set();        // one line per store x SKU (a family colour is never picked again by the greedy pass)
  let WHY='';const no=w=>{WHY=w;return null};   // why the last evalC said no (budget-used reasons)
- const evalC=x=>{if(taken.has(x.si*K.length+x.k))return no('taken');const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return no('catfull'+x.f.c);if(x.type==='FRESH'&&famFull(x.si,x.k))return no('colours');const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,FB?cfg:cfgOwn);if(!line)return no('stock');if(opts.banSW&&opts.banSW.has(x.si*2+line.z)||opts.banL&&opts.banL.has(x.si*K.length+x.k))return no('min');
+ const evalC=x=>{if(taken.has(x.si*K.length+x.k))return no('taken');const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return no('catfull'+x.f.c);if(x.type==='FRESH'&&famFull(x.si,x.k))return no('colours');const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,FB?cfg:cfgOwn);if(!line){x.bl=BLW.slice();return no('stock')}if(opts.banSW&&opts.banSW.has(x.si*2+line.z)||opts.banL&&opts.banL.has(x.si*K.length+x.k))return no('min');
   if(EXH&&exPP&&line.packType!=='PREPACK')return no('exh');                      // exhaust prepacks only: loose stays in the WH
   if(x.less&&x.type==='REPLEN'){if(line.packType==='PREPACK'){if(line.packs>1){const n=Math.ceil(line.packs/2),r=D.packs.prepack[String(line.depth)];line.packs=n;line.split=r.map(v=>v*n);line.units=n*line.depth}}
    else{line.split=line.split.map(v=>Math.ceil(v/2));line.units=sum(line.split)}}            // store rule "send less": half the replen line
@@ -567,6 +630,12 @@ function allocate1(ks,sts,mode,cfg,w,opts){
  if(opts.budget){const why=new Map();for(const x of cand){const left=(gaps(x.si,0).room>0?gaps(x.si,0).room:0)+(gaps(x.si,1).room>0?gaps(x.si,1).room:0);if(left<=0)continue;
    if(evalC(x)){WHY='late'}if(WHY==='taken')continue;const o=why.get(x.si)||{};o[WHY]=(o[WHY]||0)+1;why.set(x.si,o)}
   out.why=why;out.pre=PRE}
+ // per-SKU reasons (Where to allocate): why each store x SKU that was not sent was not sent
+ if(opts.why){const sw=new Map(),add=(k,w,n)=>{const o=sw.get(k)||{n:{},bl:[]};o.n[w]=(o.n[w]||0)+(n||1);sw.set(k,o);return o};
+  for(const [k,q] of PREK)for(const w in q)add(k,w,q[w]);
+  for(const h of held)add(h.k,'gate');
+  for(const x of cand){if(taken.has(x.si*K.length+x.k))continue;x.bl=null;if(evalC(x))WHY='late';if(WHY==='taken')continue;const o=add(x.k,WHY);if(WHY==='stock'&&x.bl)o.bl.push(...x.bl)}
+  out.skuWhy=sw}
  out.ruleSkips=skips;out.replenHeld=held;out.ruleLess=out.filter(r=>r.less).length;
  return out;
 }
@@ -617,7 +686,7 @@ function allocTable(out,limit){
  ${th('Evidence',ALLOC_TIPS.ev)}${th('Have',ALLOC_TIPS.have,'n')}${th('DOI now → after',ALLOC_TIPS.doi,'n')}${th('DOI cap',ALLOC_TIPS.cap,'n')}${th('Store fill',ALLOC_TIPS.fill,'n')}${th('Store STR',ALLOC_TIPS.str,'n')}
  ${th('Mix gap',ALLOC_TIPS.mix,'n')}${th('Colour gap',ALLOC_TIPS.col,'n')}${th('Price gap',ALLOC_TIPS.price,'n')}${th('Sleeve gap',ALLOC_TIPS.slv,'n')}${th('Size gap closed',ALLOC_TIPS.size,'n')}${ATTR3.map(([a,,l])=>th(l+' gap',ALLOC_TIPS[a],'n')).join('')}${th('Cluster sell.',ALLOC_TIPS.clus,'n')}</tr></thead><tbody>${shown.map(r=>{const a=K[r.k],s=S[r.si],h=r.f.h;
  return `<tr><td>${esc(s[1])}</td><td>${esc(s[6])}</td><td><a href="#" class="skuhov" data-k="${r.k}" onclick="showSku('${a[0]}');return false">${a[0]}</a></td><td>${esc(CATS[a[1]])}</td><td class="mut">${esc(a[29]||'–')}</td><td>${esc(W[a[10]])}</td><td>${esc(W[a[27]])}</td><td class="n">${f0(a[13])}</td>
- <td title="${r.type==='FRESH'?(REPEAT.has(r.si*K.length+r.k)?'Store carried this style before and has none now':'Store never carried this style'):'Store carries the style now'}">${r.type}${r.type==='FRESH'&&REPEAT.has(r.si*K.length+r.k)?' <span class="mut">· repeat</span>':''}${r.exhaust?' <span class="chip" title="Sent in the exhaust-stock pass (budget lifted)">exhaust</span>':''}${r.family?' <span class="chip" title="Sent as another colour of a style already going to this store (colour-family rule)">colour family</span>':''}</td><td>${r.packType==='PREPACK'?r.packs+' × PP'+r.depth:'loose'}</td><td class="n"><b>${r.units}</b></td><td class="sz">${szHtml(r)}</td><td class="sz">${r.codes&&r.codes.length?r.codes.map(esc).join('<br>'):'–'}</td>
+ <td title="${r.type==='FRESH'?(REPEAT.has(r.si*K.length+r.k)?'Store carried this style before and has none now':'Store never carried this style'):'Store carries the style now'}">${r.type}${r.type==='FRESH'&&REPEAT.has(r.si*K.length+r.k)?' <span class="mut">· repeat</span>':''}${r.exhaust?' <span class="chip" title="Sent in the exhaust-stock pass (budget lifted)">exhaust</span>':''}${r.family?' <span class="chip" title="Sent as another colour of a style already going to this store (colour-family rule)">colour family</span>':''}</td><td>${r.packType==='PREPACK'?r.packs+' × PP'+r.depth:'loose'}</td><td class="n"><b>${r.units}</b></td><td class="sz">${szHtml(r)}${lineSzNote(r)}</td><td class="sz">${r.codes&&r.codes.length?r.codes.map(esc).join('<br>'):'–'}</td>
  <td>${r.z?'South':'North'}${r.fallback?' <span class="warn">(fallback)</span>':''}</td><td class="n" data-v="${r.availAfter}">${f0(r.availBefore)} → ${f0(r.availAfter)}</td><td class="${r.ok?'good':'bad'}">${r.ok?'✓':'✗'}</td><td class="n">${f2(r.s)}</td><td class="n">${f2(r.f.p)}</td><td class="n">${f1(r.f.p*30)}</td>
  <td class="mut" title="${esc(EVTIP[r.f.ev])}">${EVTXT[r.f.ev]}</td><td class="n">${r.have}</td><td class="n" data-v="${r.doiAfter}">${r.doiNow<0?'–':f0(r.doiNow)} → ${r.doiAfter<0?'–':f0(r.doiAfter)}</td><td class="n">${s[10]}</td>
  <td class="n ${h.fill>1.4?'bad':h.fill<.85?'good':''}">${pc(h.fill)}</td><td class="n">${pc(h.str)}</td>
@@ -652,7 +721,7 @@ function allocCsv(out){
  const rows=[hdr.join(',')],FS=facSplit(out);
  out.forEach((r,i)=>{const a=K[r.k],s=S[r.si],tail=[CATS[a[1]],W[a[10]],W[a[27]],a[13],r.type,r.family?'Y':'',r.exhaust?'Y':''];
   const row=(facility,code,qty,type,sz,depth,chk)=>rows.push([i+1,s[0],s[1],s[6],s[5],facility,code,qty,type,a[0],sz,depth,...tail,chk||'OK'].map(q).join(','));
-  FS[i].forEach(x=>row(x.fac,x.code,x.qty,x.type,x.sz,x.depth,x.chk))});
+  FS[i].forEach(x=>row(x.fac,x.code,x.qty,x.type,x.sz,x.depth,x.chk||lineCheck(r)))});
  return rows;
 }
 function downloadCsv(rows,file){const blob=new Blob([rows.join('\n')],{type:'text/csv'}),u=URL.createObjectURL(blob),el=document.createElement('a');
@@ -737,6 +806,8 @@ async function downloadSO(csv,name,allocId){try{
   downloadCsv(r.csv,name+'_SO.csv');toast(soNote(r))}catch(e){alert('Download SO failed: '+e.message)}}
 const PACK_RULES=`<b>FRESH</b> (store doesn't carry the SKU): exactly <b>2 prepacks</b> when the zone has 2 coded packs on hand, <b>plus 1 loose XS and 1 loose XXL</b> when the pack has no XS / XXL (if the WH has no loose XS / XXL, no line is sent)
  (e.g. 2 × S1 M2 L2 XL1 + XS1 + XXL1 = 14 units); otherwise one complete loose size set <b>XS1 S2 M3 L3 XL2 XXL1</b> (12 units, every size must be there, never a partial set; plus styles 3XL–6XL, at least 3 of 4).
+ <b>Custom depth / ratio</b> (Depth and Ratio XS:S:M:L:XL:XXL on "Where to allocate", or a store's row in the Store plan): the set follows the ratio, and a <b>0 means the size is not needed</b>: only sizes with a ratio are allocated and must be on hand, whatever size they are.
+ <b>Edge sizes optional</b>: only allocates pivotal sizes when XS / XXL are not on hand; the missing edge size is left out (never substituted) and the line is flagged.
  <b>REPLEN</b> (store carries it; same rules as Store_Replen): only when the SKU's sell-through beats the store-category average or it is a core SKU (SRU_RPL_2), and it is not on the exclusion list or a discounted SKU (exclusions apply to replen only).
  Per size: need = own-SKU ROS (SRU_RPL_1, never similar SKUs) × ${D.replenCfg.cover_days} days × the SKU's 60-day size ratio − (stock + JIT); a size with a need gets at least XS 1 · S 3 · M 4 · L 4 · XL 3 · XXL 1 (3XL+ 3), no need = 0 (no top-up);
  max 3 for XS / XXL / 3XL+ and 6 for S–XL. From the store's own zone WH only. The store must end with 4+ sizes (3+ for plus styles), otherwise no line.
@@ -962,6 +1033,14 @@ function explainer(a){
 // ---------------------------------------------------------------- TAB 1: where to allocate (basket)
 let PMIN=true;          // min units per store per warehouse (on by default)
 let PEXH='';            // '' none (default) | 'prepacks' | 'all'
+let PDEPTH=0,PRATIO=null,PEDGE=false;   // fresh size set for this run: depth (units) or ratio XS:S:M:L:XL:XXL (0 = size not needed); edge sizes optional
+// ratio input -> [6 whole numbers] | null (blank) | false (invalid)
+const parseRatio=v=>{v=String(v||'').trim();if(!v)return null;const a=v.split(/[:,\s]+/).map(Number);return a.length===6&&a.every(x=>x>=0&&x%1===0)&&sum(a)>0?a:false};
+// fresh set per store for Where to allocate: Store plan ratio / depth (Allocation Engine) > this run's ratio > this run's depth > default set
+function placeCfg(){const c={...cfgNow(),edgeOpt:PEDGE},anyPlan=[...PLAN.values()].some(p=>p.r||p.d>0);if(!PRATIO&&!PDEPTH&&!anyPlan)return c;
+ const rOf=si=>{const p=PLAN.get(si);return p&&p.r?p.r:p&&p.d>0?curveOf(p.d):PRATIO?PRATIO:PDEPTH?curveOf(PDEPTH):null};
+ c.looseOf=si=>{const r=rOf(si),a=Array(10).fill(0);if(!r)return D.packs.fresh_set.slice();SZ6.forEach(i=>a[i]=r[i]);return a};
+ c.setsOf=si=>{const r=rOf(si);return r?Math.max(1,Math.round(sum(r)/12)):1};return c}
 function renderPlacement(){
  const el=document.getElementById('placeCard');if(!el||CUR===null)return;
  const pin={},ks=[...new Set((BASKET.length?BASKET:FAMV?(FAM.get(FAMV)||[]).map(x=>K[x][0]):[K[CUR][0]]).map(s=>{const k=idx[basketSku(s)];if(k!==undefined&&/^PP/i.test(s))(pin[k]=pin[k]||[]).push(s.toUpperCase());return k}).filter(k=>k!==undefined))];
@@ -972,6 +1051,9 @@ function renderPlacement(){
   <select id="pClus"><option value="">All clusters</option>${[...new Set(S.map(s=>s[6]))].sort().map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select>
   <label title="After every store has taken its normal share, send the remaining WH stock of these SKUs to the best stores in scope, ignoring the fill ceiling. Prepacks = sealed packs only (loose stays in the WH); All = prepacks first, then loose. Pack rules and the DOI cap still apply. Lines are tagged EXHAUST_PASS in the download">Exhaust stock <select id="pExh"><option value="" ${!PEXH?'selected':''}>None</option><option value="prepacks" ${PEXH==='prepacks'?'selected':''}>Exhaust prepacks</option><option value="all" ${PEXH==='all'?'selected':''}>Exhaust all</option></select></label>
   <label title="A store must get at least ${MIN_SW()} units from a warehouse in this file, otherwise its lines from that warehouse are dropped (an order that small is not fulfilled) and the stock goes to other stores. For a single SKU most stores get 6-12 units, so add more SKUs to the allocation or untick to see every store."><input type="checkbox" id="pMin" ${PMIN?'checked':''}> Min ${MIN_SW()} units / store / WH</label>
+  <label title="Fresh size set for this run, in units. 12 = XS1 S2 M3 L3 XL2 XXL1; 8 = XS1 S1 M2 L2 XL1 XXL1. Blank = the default 12-unit set. A store's own depth / ratio in the Allocation Engine store plan wins">Depth <input id="pDepth" type="number" min="6" value="${PDEPTH||''}" placeholder="12" style="width:52px"></label>
+  <label title="XS:S:M:L:XL:XXL, e.g. 0:2:2:2:2:0. A 0 means the size is not needed: only sizes with a ratio are allocated (and must be on hand). Depth = the sum">Ratio <input id="pRatio" value="${PRATIO?PRATIO.join(':'):''}" placeholder="${curveOf(PDEPTH||12).join(':')}" style="width:96px" class="${PRATIO?'ed':''}"></label>
+  <label title="Only allocates pivotal sizes when XS / XXL are not on hand: the missing edge size is left out (never substituted) and the line is flagged. Every other size in the ratio must still be on hand"><input type="checkbox" id="pEdge" ${PEDGE?'checked':''}> Edge sizes optional</label>
   <button class="b" id="pCsv">Download allocation</button><button class="b" id="pSo" title="Unicommerce sale-order upload for this allocation. SO numbers are reserved on every download of an unsaved run; save first to keep the same codes">Download SO</button><button class="b p" id="pSave">Save allocation</button></div></div>
   <div class="basket" style="margin:8px 0"><b>SKUs in this allocation:</b>${BASKET.length?BASKET.map(s=>`<span class="item"><a href="#" onclick="${/^PP/i.test(s)?`doSearch('${s}')`:`showSku('${s}')`};return false">${s}</a><button title="Remove" onclick="basketToggle('${s}')">×</button></span>`).join('')+
    `<a href="#" onclick="BASKET=[];LS.set('tw_basket',[]);FAMV?showSku(K[CUR][0],true,null,FAMV):(renderPlacement(),document.getElementById('addAlloc').outerHTML=addBtn(CUR),wireAdd());return false" class="mut">clear all</a>`
@@ -982,18 +1064,23 @@ function renderPlacement(){
  ['pZone','pClus'].forEach(id=>document.getElementById(id).onchange=renderPlacement);
  document.getElementById('pExh').onchange=e=>{PEXH=e.target.value;renderPlacement()};
  document.getElementById('pMin').onchange=e=>{PMIN=e.target.checked;renderPlacement()};
+ document.getElementById('pEdge').onchange=e=>{PEDGE=e.target.checked;renderPlacement()};
+ document.getElementById('pDepth').onchange=e=>{const v=Math.round(+e.target.value);PDEPTH=v>=6?v:0;PRATIO=null;renderPlacement()};
+ document.getElementById('pRatio').onchange=e=>{const a=parseRatio(e.target.value);if(a===false){e.target.classList.add('bad');e.target.title='Enter 6 whole numbers XS:S:M:L:XL:XXL, e.g. 0:2:2:2:2:0';return}
+  PRATIO=a;PDEPTH=a?sum(a):0;renderPlacement()};
  const sts=[];for(let si=0;si<NS;si++)if((!z||S[si][5]===z)&&(!c||S[si][6]===c))sts.push(si);
- const out=allocate(ks,sts,PMODE,cfgNow(),rawWeights(),{pin,exhaust:PEXH||false,minSW:PMIN?null:0});
+ const out=allocate(ks,sts,PMODE,placeCfg(),rawWeights(),{pin,exhaust:PEXH||false,minSW:PMIN?null:0,why:true});
  const units=sum(out.map(r=>r.units)),byS={};out.forEach(r=>{byS[r.k]=(byS[r.k]||0)+r.units});
  const noStock=ks.filter(k=>sum(K[k][20])+sum(K[k][21])+K[k][43]+K[k][44]===0);
  document.getElementById('pSum').innerHTML=`<div class="kpi"><div><b>${f0(units)}</b><span>units allocated</span></div><div><b>${new Set(out.map(r=>r.si)).size}</b><span>stores</span></div>
   <div><b>${out.filter(r=>r.type==='FRESH').length} / ${out.filter(r=>r.type==='REPLEN').length}</b><span>fresh / replen lines</span></div>
   <div><b>${f0(sum(out.map(r=>r.sold)))}</b><span>expected sales in ${D.alloc.days_cover}d</span></div>
   ${ks.map(k=>`<div><b>${f0(byS[k]||0)}</b><span>${K[k][0]}</span></div>`).join('')}</div>
-  ${minNote(out)}${ruleNote(out)}${replenNote(out)}${blockNote()}
+  ${minNote(out)}${ratioNote(out)}${ruleNote(out)}${replenNote(out)}${blockNote()}
   ${PEXH&&out.some(r=>r.exhaust)?`<div class="hint" style="margin-top:6px">Exhaust ${PEXH==='prepacks'?'prepacks':'stock'}: ${f0(sum(out.filter(r=>r.exhaust).map(r=>r.units)))} units in ${out.filter(r=>r.exhaust).length} extra lines beyond the fill ceiling (tagged "exhaust").</div>`:''}
   ${noStock.length?`<div class="warn" style="margin-top:6px">No WH stock (loose or prepack): ${noStock.map(k=>K[k][0]).join(', ')}.</div>`:''}
-  ${!out.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no WH stock, no projected demand, every store is full (fill ceiling) or no store matches the mode / filters.</div>':''}`;
+  ${skuWhyHtml(out,ks.filter(k=>!noStock.includes(k)),byS)}
+  ${!out.length&&!(out.skuWhy&&out.skuWhy.size)&&!noStock.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no store in scope matches the mode / zone / cluster filters.</div>':''}`;
  document.getElementById('pTbl').innerHTML=out.length?allocTable(out):'';sortable(document.getElementById('pTbl'));wireAllocFilters(document.getElementById('pTbl'));
  document.getElementById('pCsv').onclick=()=>downloadAlloc(out,'topwear_basket_allocation');
  document.getElementById('pSo').onclick=()=>downloadSO(allocCsv(out),'topwear_basket_'+istDate());
@@ -1148,8 +1235,142 @@ function refresh2(){
  sortable(el);el.querySelectorAll('tr.click').forEach(tr=>{if(+tr.dataset.si===show)tr.classList.add('sel');
   tr.onclick=()=>{DSI=+tr.dataset.si;if(F.cat!=='')DCAT=+F.cat;refresh2();document.getElementById('storeDetail').scrollIntoView({behavior:'smooth'})}});   // filters stay as they are
  if(show!==null)storeDetail(show);else document.getElementById('storeDetail').innerHTML='';
+ if(GH.view!=='stores')ghRender();else ghSeg();
  runPreview();
 }
+// ---------------------------------------------------------------- TAB 2 · Global / Cluster offline health
+// Network view of the store gaps: per attribute value, delta units = sum over stores of (benchmark share - stock share) x category
+// base (the same gap units the engine allocates against, gapsOf). Supply = free WH stock of the SKUs carrying that value, per zone
+// and size (fresh pool = AV_MASTER_HTMBASE, total = AVAILABILITY_MASTER_V2_MERGED), after the holds of saved allocations.
+const GH={view:'stores',dim:'material',val:null,clus:null,ov:null};
+const GH_DIMS=[['mix','Meta'],['col','Colour'],['band','Price band'],['slv','Sleeve'],['fit','Fit'],['collar','Collar'],['material','Material'],['size','Size']];
+const ghName=d=>(GH_DIMS.find(x=>x[0]===d)||[,d])[1],ghCats=()=>F.cat===''?[0,1]:[+F.cat],ZONES=['NORTH','SOUTH'];
+const SET_SHARE=[1,2,3,3,2,1].map(x=>x/12);       // demand split by size when the value is not a size (default fresh set)
+function skuVal(k,d){const c=K[k][1];if(d==='mix')return W[K[k][27]];if(d==='col'){const col=W[K[k][10]];return (D.palette[CATS[c]]||[]).includes(col)?col:'Other'}
+ if(d==='band')return bandOf(k);if(d==='slv')return W[K[k][47]]||'Unknown';const a=ATTR3.find(x=>x[0]===d);return a?attrKey(k,a[1]):null}
+function ghAgg(sts){const cats=ghCats(),A={},T={base:0,catBase:0,net:0,short:0,stores:0,n:sts.length};GH_DIMS.forEach(([d])=>A[d]=new Map());
+ const put=(d,v,si,u)=>{if(!isFinite(u)||!u)return;let o=A[d].get(v);if(!o){o={v,short:0,excess:0,st:new Map()};A[d].set(v,o)}if(u>0)o.short+=u;else o.excess-=u;o.st.set(si,(o.st.get(si)||0)+u)};
+ for(const si of sts){let ss=0;T.base+=S[si][12]||0;for(const c of cats){const h=D.health[si][c];if(!h||!h.base)continue;
+   T.catBase+=h.catBase;T.net+=h.netIst;const dl=Math.max(0,h.catBase-h.netIst);T.short+=dl;ss+=dl;const g=gapsOf(new Map(),si,c,1.2,1.2);
+   for(const x in g.mix)put('mix',x,si,g.mix[x]);for(const x in g.col)put('col',x,si,g.col[x]);for(const x in g.band)put('band',x,si,g.band[x]);
+   for(const x in g.slv)put('slv',x,si,g.slv[x]);for(const [a] of ATTR3)for(const x in g[a])put(a,x,si,g[a][x]);g.size.slice(0,6).forEach((u,i)=>put('size',SZ[i],si,u))}
+  if(ss>0)T.stores++}
+ for(const d in A)for(const o of A[d].values())o.n=[...o.st.values()].filter(u=>u>0).length;
+ return {A,T}}
+let GH_SUP=null;
+function ghSupply(d){const cats=ghCats(),key=d+'|'+cats+'|'+RES.live;if(GH_SUP&&GH_SUP.key===key)return GH_SUP.m;const m=new Map(),z6=()=>[[0,0,0,0,0,0],[0,0,0,0,0,0]];
+ const get=v=>{let o=m.get(v);if(!o){o={fresh:z6(),all:z6(),fpk:[0,0],apk:[0,0],held:[0,0],skus:[new Set(),new Set()],fsk:[0,0],broken:[0,0],brokenSk:[[],[]]};m.set(v,o)}return o};
+ for(let k=0;k<K.length;k++){if(!cats.includes(K[k][1]))continue;const fp=freshPool(k),pp=placementPool(k),a=K[k],raw=[a[20],a[21]],p=POOL[k];
+  const vals=d==='size'?SZ6.map(i=>[SZ[i],i]):[[skuVal(k,d),-1]];
+  for(const [v,only] of vals){const o=get(v);
+   for(const z of [0,1]){const take=(dst,src)=>{if(!src)return;SZ6.forEach(i=>{if(only<0||only===i)dst[z][i]+=Math.max(0,src[i]||0)})};
+    take(o.fresh,fp&&fp.loose[z]);take(o.all,pp&&pp.loose[z]);
+    if(only<0){if(fp)o.fpk[z]+=fp.packs[z]*(fp.depth||0);if(pp)o.apk[z]+=pp.packs[z]*(pp.depth||0)}
+    const free=pp?sum(SZ6.map(i=>only<0||only===i?pp.loose[z][i]:0)):0,tot=sum(SZ6.map(i=>only<0||only===i?(raw[z][i]||0):0));o.held[z]+=Math.max(0,tot-free);
+    if(free>0||(fp&&sum(fp.loose[z])>0))o.skus[z].add(k);
+    if(only<0&&fp&&sum(fp.loose[z])>0){o.fsk[z]++;if(EDGE.some(i=>D.packs.fresh_set[i]>0&&!(fp.loose[z][i]>0))&&SZ6.filter(i=>!EDGE.includes(i)).every(i=>fp.loose[z][i]>0)){o.broken[z]++;o.brokenSk[z].push(k)}}}}}
+ GH_SUP={key,m};return m}
+// cause diagnosis for one attribute value over the given stores -> [{cls, t, kind, z, units}]
+function ghCauses(d,v,o,sts){const sup=ghSupply(d).get(v),res=[],isz=d==='size'?SZ.indexOf(v):-1,nm=ghName(d),inS=new Set(sts);let needT=0,freeT=0;
+ const pick=a=>isz>=0?a[isz]:sum(a);
+ for(const z of [0,1]){let need=0,n=0;for(const [si,u] of o.st)if(u>0&&inS.has(si)&&S[si][5]===ZONES[z]){need+=u;n++}need=Math.round(need);if(!need)continue;
+  const fr=sup?Math.round(pick(sup.fresh[z])+(isz<0?sup.fpk[z]:0)):0,al=sup?Math.round(pick(sup.all[z])+(isz<0?sup.apk[z]:0)):0,free=Math.max(fr,al),ns=sup?sup.skus[z].size:0;
+  needT+=need;freeT+=free;const W_=ZN(z)+' WH',lbl=`<b>${esc(v)}</b>${d==='size'?'':' ('+nm+')'}`;
+  if(!free)res.push({cls:'bad',kind:'short',z,units:need,t:`No ${lbl} stock in ${W_}: ${f0(need)} units short across ${n} store${n>1?'s':''}, fresh pool and total WH both empty.`});
+  else if(free<need)res.push({cls:'bad',kind:'short',z,units:need-free,t:`Shortage in ${lbl} in ${W_}: stores need ${f0(need)}, WH has ${f0(fr)} fresh-pool · ${f0(al)} total free (${ns} SKUs). Short by ${f0(need-free)}.`});
+  else res.push({cls:'good',kind:'stock',z,units:Math.min(fr||al,need),n,t:`Stock exists but not allocated yet: ${f0(fr)} fresh-pool · ${f0(al)} total units of ${lbl} free in ${W_} (${ns} SKUs) vs ${f0(need)} short at ${n} store${n>1?'s':''}.`});
+  if(sup&&isz<0){const low=SZ6.map(i=>{const dm=need*SET_SHARE[i],hv=Math.max(sup.fresh[z][i],sup.all[z][i]);return {i,dm,hv}}).filter(x=>x.dm>=3&&x.hv<x.dm*0.5);
+   for(const x of low.slice(0,3))res.push({cls:'warn',kind:'size',z,units:Math.round(x.dm-x.hv),t:`Shortage in ${lbl}, size <b>${SZ[x.i]}</b>, ${W_}: about ${f0(x.dm)} needed by the set ratio, ${f0(x.hv)} free.`})}
+  if(sup&&sup.broken[z])res.push({cls:'warn',kind:'broken',z,units:sup.broken[z],t:`${lbl} sizes broken in ${W_}: ${sup.broken[z]} of ${sup.fsk[z]} fresh-pool SKUs have S–XL but no XS or XXL, so the full set cannot go. Turn on <b>Edge sizes optional</b> or set XS / XXL to 0 in the ratio.`});
+  if(sup&&sup.held[z]>0)res.push({cls:'mut',kind:'held',z,units:sup.held[z],t:`${f0(sup.held[z])} units of ${lbl} in ${W_} are held by saved allocations (released at 10:00 IST the day after saving).`})}
+ if(needT)res.unshift({cls:freeT>=needT?'good':'bad',kind:'overall',units:needT,t:`Overall: stores in scope need ${f0(needT)} units of <b>${esc(v)}</b>, WH has ${f0(freeT)} free. ${freeT>=needT?'Enough stock: allocate it.':'Network shortage of '+f0(needT-freeT)+' units: inward / re-order.'}`});
+ return res}
+// global action items: the biggest gaps first, one action per cause
+function ghActions(ag,sts){const acts=[];
+ for(const [d] of GH_DIMS)for(const o of ag.A[d].values()){if(o.short<20)continue;
+  for(const c of ghCauses(d,o.v,o,sts)){if(c.kind==='stock')acts.push({u:c.units,p:'Allocate',cls:'good',t:`Allocate <b>${esc(o.v)}</b> (${ghName(d)}) from ${ZN(c.z)} WH: ${f0(c.units)} units free for ${c.n} short store${c.n>1?'s':''}.`,act:'alloc',d,v:o.v});
+   else if(c.kind==='short')acts.push({u:c.units,p:'Re-order',cls:'bad',t:`Inward / re-order <b>${esc(o.v)}</b> (${ghName(d)}) for ${ZN(c.z)} WH: short by ${f0(c.units)} units.`,act:'',d,v:o.v});
+   else if(c.kind==='broken')acts.push({u:c.units*12,p:'Unlock',cls:'warn',t:`Turn on Edge sizes optional: unlocks ${c.units} <b>${esc(o.v)}</b> styles in ${ZN(c.z)} WH that have S–XL but no XS / XXL.`,act:'edge',d,v:o.v})}}
+ for(const [d] of GH_DIMS)for(const o of ag.A[d].values())if(o.excess>=60){const n=[...o.st.values()].filter(u=>u<0).length;
+  acts.push({u:o.excess*0.5,p:'Rebalance',cls:'mut',t:`Over-stocked <b>${esc(o.v)}</b> (${ghName(d)}): ${f0(o.excess)} units above benchmark at ${n} store${n>1?'s':''}. Pause fresh of it there and move it by IST to short stores.`,act:'nudge',d,v:o.v})}
+ const seen=new Set();return acts.sort((p,q)=>q.u-p.u).filter(a=>{const key=a.p+a.d+a.v+a.t.slice(-40);if(seen.has(key))return false;seen.add(key);return true}).slice(0,12)}
+const ghHeat=(u,mx,neg)=>{const a=mx>0?Math.min(1,u/mx):0;return neg?`background:rgba(31,94,255,${(.06+.4*a).toFixed(2)})`:`background:rgba(194,52,43,${(.06+.5*a).toFixed(2)});${a>.6?'color:#fff':''}`};
+const ghScope=()=>{const sts=storesFiltered();return GH.clus?sts.filter(si=>S[si][6]===GH.clus):sts};
+function ghCrumb(){const el=document.getElementById('ghCrumb');if(!el)return;if(GH.view==='stores'){el.innerHTML='';return}
+ const p=[`<a data-gc="root">${GH.view==='global'?'Global':'Clusters'}</a>`];if(GH.clus)p.push(`<a data-gc="clus">${esc(GH.clus)}</a>`);if(GH.val)p.push(`<a data-gc="val">${ghName(GH.dim)}: ${esc(GH.val)}</a>`);
+ if(GH.ov!=null)p.push(`<b>${esc(S[GH.ov][1])}</b>`);el.innerHTML=p.join('<span class="sep">›</span>');
+ el.querySelectorAll('[data-gc]').forEach(a=>a.onclick=()=>{const g=a.dataset.gc;ghCloseStore(true);if(g==='root'){GH.clus=null;GH.val=null}else if(g==='clus')GH.val=null;ghRender()})}
+function ghHash(){const h='gh/'+[GH.view,GH.dim,GH.val||'',GH.clus||'',GH.ov!=null?S[GH.ov][0]:''].map(encodeURIComponent).join('/');try{history.replaceState(null,'','#'+h)}catch(e){}}
+function ghSeg(){const el=document.getElementById('ghSeg');if(!el)return;el.innerHTML=`<span class="mut" style="font-size:12px">View</span> ${radio('ghv',[['stores','Stores','Store-by-store table and detail'],['cluster','Clusters','Delta per cluster for one attribute; click a cell to drill in'],['global','Global','All stores in the filters combined: which attributes are short, which stores drive it, why, and what to do']],GH.view)}`;
+ wireRadio(el,'ghv',v=>{GH.view=v;GH.val=null;GH.clus=null;ghCloseStore(true);ghRender()})}
+function ghRender(){ghSeg();const out=document.getElementById('ghOut'),card=document.getElementById('hStoresCard'),det=document.getElementById('storeDetail');if(!out)return;
+ const on=GH.view!=='stores';card.style.display=on?'none':'';if(GH.ov==null)det.style.display=on?'none':'';ghCrumb();
+ if(!on){out.innerHTML='';try{if(location.hash.startsWith('#gh/'))history.replaceState(null,'','#')}catch(e){}return}
+ const all=storesFiltered(),sts=ghScope(),ag=ghAgg(sts),T=ag.T,cats=ghCats().map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts').join(' + ');
+ const dimTot=GH_DIMS.map(([d,l])=>{const vs=[...ag.A[d].values()];return {d,l,short:sum(vs.map(o=>o.short)),excess:sum(vs.map(o=>o.excess))}});
+ let h=`<div class="card"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">${GH.view==='global'?'Global offline health':'Cluster health'}${GH.clus?' · '+esc(GH.clus):''} <span class="mut" style="font-weight:400">${cats} · ${sts.length} stores${GH.clus?' of '+all.length:''} in the filters</span></h2></div>
+  <div class="kpi"><div title="Sum of store base stock (all categories)"><b>${f0(T.base)}</b><span>base stock</span></div><div title="Category base (base stock × category mix) of ${cats}"><b>${f0(T.catBase)}</b><span>category base</span></div>
+   <div title="Net stock after JIT + IST (STORE_CATEGORY_DELTA)"><b>${f0(T.net)}</b><span>net stock after IST</span></div><div><b class="${T.catBase&&T.net/T.catBase<.85?'warn':''}">${T.catBase?pc(T.net/T.catBase):'–'}</b><span>fill after IST</span></div>
+   <div title="Category base − net stock, stores short only"><b class="bad">${f0(T.short)}</b><span>category delta (units short)</span></div><div><b>${T.stores} / ${T.n}</b><span>stores short</span></div></div>
+  <h3 title="Attribute delta in units: sum over stores of (benchmark share − stock share) × category base. Benchmark = ${MBENCH==='ideal'?'ideal mix':'weighted sales share'} for meta, the store's sales share for the rest">Which attributes are short (units, all stores combined)</h3>
+  <div class="ghdims">${dimTot.map(x=>`<button class="ghd${x.d===GH.dim?' on':''}" data-gd="${x.d}" title="${esc(x.l)}: ${f0(x.short)} units short · ${f0(x.excess)} units over benchmark"><span>${esc(x.l)}</span><b>${f0(x.short)}</b><i style="width:${Math.round(100*x.short/Math.max(1,...dimTot.map(y=>y.short)))}%"></i></button>`).join('')}</div>`;
+ if(GH.view==='global'){
+  h+=`<div class="ghheat">${GH_DIMS.map(([d,l])=>{const vs=[...ag.A[d].values()].filter(o=>o.short>=1).sort((p,q)=>q.short-p.short),mx=vs.length?vs[0].short:1;
+    return `<span class="ghl${d===GH.dim?' on':''}">${esc(l)}</span><div class="ghchips">${vs.slice(0,12).map(o=>`<button class="ghc${d===GH.dim&&o.v===GH.val?' on':''}" style="${ghHeat(o.short,mx)}" data-gd="${d}" data-gv="${esc(o.v)}" title="${esc(o.v)}: ${f0(o.short)} units short at ${o.n} stores · ${f0(o.excess)} over benchmark elsewhere. Click for stores, causes and actions">${esc(o.v)}<b>${f0(o.short)}</b></button>`).join('')||'<span class="mut">no gap</span>'}${vs.length>12?`<span class="mut">+${vs.length-12} more</span>`:''}</div>`}).join('')}</div>
+   <div class="hint" style="margin-top:6px">Darker = bigger gap. Click a value to see the stores driving it, the cause (WH shortage or stock not yet allocated) and the action.</div>`}
+ else{const vs=[...ag.A[GH.dim].values()].filter(o=>o.short>=1).sort((p,q)=>q.short-p.short).slice(0,10),cl=[...new Set(sts.map(si=>S[si][6]))].sort();
+  const cell=(c,v)=>{const o=ag.A[GH.dim].get(v);if(!o)return 0;let u=0;for(const [si,x] of o.st)if(x>0&&S[si][6]===c)u+=x;return u};
+  const M=cl.map(c=>vs.map(o=>cell(c,o.v))),mx=Math.max(1,...M.flat()),tot=M.map(r=>sum(r));
+  h+=`<div class="scroll"><table class="ghtbl"><thead><tr><th>Cluster</th><th class="n">Stores</th><th class="n" title="Category base − net stock after IST, stores short only">Cat delta</th>${vs.map(o=>`<th class="n" title="${esc(o.v)}: ${f0(o.short)} units short network-wide">${esc(o.v)}</th>`).join('')}</tr></thead><tbody>${
+   cl.map((c,ci)=>{const ss=sts.filter(si=>S[si][6]===c),cd=sum(ss.map(si=>sum(ghCats().map(k=>{const hh=D.health[si][k];return hh?Math.max(0,hh.catBase-hh.netIst):0}))));
+    return `<tr><td><a href="#" data-gcl="${esc(c)}" title="Drill into ${esc(c)}">${esc(c)}</a></td><td class="n">${ss.length}</td><td class="n" data-v="${cd}">${f0(cd)}</td>${vs.map((o,vi)=>{const u=M[ci][vi];return `<td class="n ghcell" data-v="${u}" style="${u>0?ghHeat(u,mx):''}" data-gcl="${esc(c)}" data-gv="${esc(o.v)}" title="${esc(c)} · ${esc(o.v)}: ${f0(u)} units short">${u?f0(u):''}</td>`}).join('')}</tr>`}).join('')}</tbody></table></div>
+   <div class="hint" style="margin-top:6px">${ghName(GH.dim)} delta per cluster (pick another attribute above). Click a cell to drill into that cluster and value, or a cluster name to see all its attributes.</div>`}
+ h+='</div>';
+ if(GH.val){const o=ag.A[GH.dim].get(GH.val);
+  if(!o)h+=`<div class="card"><div class="mut">No ${esc(ghName(GH.dim))} gap for ${esc(GH.val)} in this scope.</div></div>`;
+  else{const st=[...o.st].filter(([si,u])=>u>0&&sts.includes(si)).sort((p,q)=>q[1]-p[1]),tot=sum(st.map(x=>x[1]))||1,mx=st.length?st[0][1]:1;
+   const byC=new Map();st.forEach(([si,u])=>byC.set(S[si][6],(byC.get(S[si][6])||0)+u));const cs=[...byC].sort((p,q)=>q[1]-p[1]),cmx=cs.length?cs[0][1]:1;
+   const causes=ghCauses(GH.dim,GH.val,o,sts),sup=ghSupply(GH.dim).get(GH.val);
+   h+=`<div class="card" id="ghDrill"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">${esc(ghName(GH.dim))}: ${esc(GH.val)}${GH.clus?' <span class="mut" style="font-weight:400">in '+esc(GH.clus)+'</span>':''}</h2><button class="b" data-gc2="close">Close</button></div>
+    <div class="kpi"><div><b class="bad">${f0(o.short)}</b><span>units short</span></div><div><b>${st.length}</b><span>stores short</span></div><div><b>${f0(o.excess)}</b><span>units over benchmark (other stores)</span></div>
+     <div title="Share of all ${esc(ghName(GH.dim))} shortage in this scope"><b>${pc(o.short/Math.max(1,sum([...ag.A[GH.dim].values()].map(x=>x.short))))}</b><span>of the ${esc(ghName(GH.dim))} gap</span></div></div>
+    <div class="ghgrid"><div><h3>Stores driving the gap <span class="hint">click to open the store</span></h3>${st.slice(0,15).map(([si,u])=>`<div class="hb" data-gs="${si}" title="${esc(S[si][1])} · ${esc(S[si][6])} · ${S[si][5]}: ${f0(u)} units short (${pc(u/tot)} of this gap)"><span class="l">${esc(S[si][1])} <span class="mut">${esc(S[si][6])}</span></span><span class="tr"><i style="width:${Math.round(100*u/mx)}%"></i></span><span class="n">${f0(u)} · ${pc(u/tot)}</span></div>`).join('')}${st.length>15?`<div class="hint">+${st.length-15} more stores</div>`:''}</div>
+     <div><h3>By cluster</h3>${cs.slice(0,10).map(([c,u])=>`<div class="hb" data-gcl="${esc(c)}" data-gv="${esc(GH.val)}" title="Drill into ${esc(c)}"><span class="l">${esc(c)}</span><span class="tr"><i style="width:${Math.round(100*u/cmx)}%;background:var(--warn)"></i></span><span class="n">${f0(u)}</span></div>`).join('')}
+      ${sup?`<h3 style="margin-top:12px" title="Free units per size after saved-allocation holds: fresh pool / total WH">WH stock of ${esc(GH.val)} by size (fresh / total free)</h3><table class="mini2"><thead><tr><th>WH</th>${SZ6.map(i=>`<th class="n">${SZ[i]}</th>`).join('')}<th class="n">Packs</th></tr></thead><tbody>${[0,1].map(z=>`<tr><td>${ZN(z)}</td>${SZ6.map(i=>{const f=Math.round(sup.fresh[z][i]),a=Math.round(sup.all[z][i]);return `<td class="n ${!f&&!a?'bad':''}">${f0(f)} / ${f0(a)}</td>`}).join('')}<td class="n">${f0(sup.fpk[z])} / ${f0(sup.apk[z])}</td></tr>`).join('')}</tbody></table>`:''}</div></div>
+    <h3 style="margin-top:12px">Why: cause diagnosis</h3>${causes.map(c=>`<div class="cause ${c.cls}">${c.t}</div>`).join('')||'<div class="mut">No store in a mapped zone is short.</div>'}
+    <div class="bar2" style="margin-top:8px">${causes.some(c=>c.kind==='stock')?`<button class="b p" data-ga="alloc" data-gd="${GH.dim}" data-gv="${esc(GH.val)}">Allocate ${esc(GH.val)} in the Allocation Engine</button>`:''}${causes.some(c=>c.kind==='broken')?`<button class="b" data-ga="edge" data-gd="${GH.dim}" data-gv="${esc(GH.val)}">Turn on Edge sizes optional &amp; allocate</button>`:''}</div></div>`}}
+ if(GH.view==='global'&&!GH.clus){const acts=ghActions(ag,sts);
+  h+=`<div class="card"><h2>Action items (global)</h2><div class="hint">Ranked by units. Allocate = stock is in the WH but not sent yet; Re-order = the WH is short; Unlock = styles held back by missing XS / XXL; Rebalance = over-stocked values.</div>
+   ${acts.map(a=>`<div class="act"><span><span class="pri ${a.cls}">${a.p}</span> ${a.t}</span><span class="bar2">${a.act?`<button class="b sm" data-ga="${a.act}" data-gd="${a.d}" data-gv="${esc(a.v)}">${a.act==='alloc'?'Allocate':a.act==='edge'?'Unlock & allocate':'Open Nudges'}</button>`:''}<button class="b sm" data-gd="${a.d}" data-gv="${esc(a.v)}">Details</button></span></div>`).join('')||'<div class="mut">No gap big enough for an action.</div>'}</div>`}
+ out.innerHTML=h;ghWire(out);ghHash()}
+function ghWire(el){
+ el.querySelectorAll('[data-gd]:not([data-ga])').forEach(b=>b.onclick=()=>{GH.dim=b.dataset.gd;GH.val=b.dataset.gv||null;ghRender();
+  if(GH.val){const c=document.getElementById('ghDrill');if(c&&c.scrollIntoView)c.scrollIntoView({behavior:'smooth',block:'start'})}});
+ el.querySelectorAll('[data-gcl]').forEach(b=>b.onclick=e=>{e.preventDefault();GH.clus=b.dataset.gcl;GH.val=b.dataset.gv||null;ghRender()});
+ el.querySelectorAll('[data-gs]').forEach(b=>b.onclick=()=>ghOpenStore(+b.dataset.gs));
+ el.querySelectorAll('[data-gc2]').forEach(b=>b.onclick=()=>{GH.val=null;ghRender()});
+ el.querySelectorAll('[data-ga]').forEach(b=>b.onclick=()=>ghAct(b.dataset.ga,b.dataset.gd,b.dataset.gv))}
+// actions: jump to the right tab with the filters set
+function ghAct(a,d,v){if(a==='nudge'){tabGo('nudge');return}
+ if(a==='edge'){const e=document.getElementById('aEdge');if(e)e.checked=true;PEDGE=true}
+ if(F.cat!==''){R.cat=F.cat}
+ RF.sets={};RF.sku='';const rd=RFDEF.find(x=>x[0]===d);
+ if(rd){RF.sets[d]=new Set([v])}else{const cats=ghCats(),ks=[];for(let k=0;k<K.length;k++)if(cats.includes(K[k][1])&&(d==='size'||skuVal(k,d)===v)&&POOL[k]&&sum(POOL[k][2])+sum(POOL[k][3])>0)ks.push(k);
+  ks.sort((p,q)=>sum(POOL[q][2])+sum(POOL[q][3])-sum(POOL[p][2])-sum(POOL[p][3]));if(d!=='size')RF.sku=ks.slice(0,60).map(k=>K[k][0]).join(' ')}
+ if(GH.clus){R.scope='cluster';R.clusters=new Set([GH.clus])}else R.scope='filtered';
+ tabGo('alloc');runUI();renderRF();toast(`Allocation Engine set up for ${ghName(d)} = ${v}${a==='edge'?' with Edge sizes optional':''}${GH.clus?' in '+GH.clus:''}. Review and click Run fresh allocation.`)}
+// store detail as a slide-over on top of the global / cluster view (the view underneath stays as it is)
+function ghEnsureOv(){if(document.getElementById('ghOv'))return;document.body.insertAdjacentHTML('beforeend',`<div id="ghOvBg"></div><aside id="ghOv" aria-label="Store health"><div class="bar2 ghovh"><div class="crumb" id="ghOvCrumb"></div><span class="bar2"><button class="b" id="ghOvBack">← Back</button><button class="b" id="ghOvX" title="Close (Esc)">×</button></span></div><div id="ghOvBody"></div></aside>`);
+ document.getElementById('ghOvBg').onclick=()=>ghCloseStore();document.getElementById('ghOvBack').onclick=()=>ghCloseStore();document.getElementById('ghOvX').onclick=()=>ghCloseStore();
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&GH.ov!=null)ghCloseStore()})}
+function ghOpenStore(si){ghEnsureOv();const det=document.getElementById('storeDetail');GH.home=GH.home||det.parentNode;document.getElementById('ghOvBody').appendChild(det);det.style.display='';
+ GH.ov=si;DSI=si;if(GH.view!=='stores'&&GH.dim&&F.cat!=='')DCAT=+F.cat;storeDetail(si);
+ document.getElementById('ghOv').classList.add('on');document.getElementById('ghOvBg').classList.add('on');document.getElementById('ghOvBack').textContent='← Back to '+(GH.view==='global'?'Global':'Clusters');
+ ghCrumb();const oc=document.getElementById('ghOvCrumb');oc.innerHTML=document.getElementById('ghCrumb').innerHTML;
+ oc.querySelectorAll('a').forEach(a=>a.onclick=()=>ghCloseStore());ghHash()}
+function ghCloseStore(quiet){if(GH.ov==null)return;GH.ov=null;DSI=-1;const det=document.getElementById('storeDetail');det.innerHTML='';if(GH.home)GH.home.appendChild(det);
+ det.style.display=GH.view!=='stores'?'none':'';document.getElementById('ghOv').classList.remove('on');document.getElementById('ghOvBg').classList.remove('on');if(!quiet){ghCrumb();ghHash()}}
+
 function openStore(si,c){        // from a Nudges alert: keep the current filters if the store is in them, else clear them
  tabGo('health');if(!storesFiltered().includes(si)){Object.assign(F,{zone:'',poc:'',cluster:'',type:'',band:'',age:'',stores:new Set()});['fZone','fType','fBand','fAge'].forEach(id=>document.getElementById(id).value='')}
  DSI=si;DCAT=c;refresh2();document.getElementById('storeDetail').scrollIntoView({behavior:'smooth'})}
@@ -1211,7 +1432,7 @@ function storeDetail(si){
 function wireDetail(){const el=document.getElementById('storeDetail');
  wireRadio(el,'dcat',v=>{DCAT=+v;refresh2()});wireRadio(el,'mbench',v=>{MBENCH=v;refresh2();if(CUR!==null)renderPlacement()});
  wireRadio(el,'pbasis',v=>{PBASIS=v;refresh2();if(CUR!==null)renderPlacement()});
- const b=document.getElementById('sdClose');if(b)b.onclick=()=>{DSI=-1;refresh2()}}
+ const b=document.getElementById('sdClose');if(b)b.onclick=()=>{if(GH.ov!=null){ghCloseStore();return}DSI=-1;refresh2()}}
 
 // ---------------------------------------------------------------- TAB 2 fresh allocation run
 const WLAB={ros:'Expected sell-through',str:'Store STR',mix_gap:'Metafield gap closed',option_gap:'Option gap (fresh)',fill_gap:'Fill room used',
@@ -1320,7 +1541,7 @@ function renderPlan(){const el=document.getElementById('rPlan');if(!el)return;co
    <td class="n">${f0(S[si][12]||S[si][9]||0)}</td><td class="n">${pc(storeStr(si))}</td><td class="n">${f0(storeDelta(si))}</td>
    ${unitsCol?`<td class="n"><input class="pu${p.u!==''&&p.u!=null?' ed':''}" type="number" min="0" value="${p.u??''}" placeholder="${dflt}" style="width:68px"></td>`:''}
    <td class="n"><input class="pd${p.d>0?' ed':''}" type="number" min="6" step="1" value="${p.d>0?p.d:''}" placeholder="${dd}" style="width:56px"></td>
-   <td><input class="pr${p.r?' ed':''}" value="${p.r?p.r.join(':'):''}" placeholder="${curveOf(p.d>0?p.d:dd).join(':')}" style="width:104px" title="XS:S:M:L:XL:XXL"></td>
+   <td><input class="pr${p.r?' ed':''}" value="${p.r?p.r.join(':'):''}" placeholder="${curveOf(p.d>0?p.d:dd).join(':')}" style="width:104px" title="XS:S:M:L:XL:XXL. A 0 means the size is not needed: only sizes with a ratio are allocated"></td>
    ${prio?`<td><button class="b sm up" title="Move up">↑</button><button class="b sm dn" title="Move down">↓</button></td>`:''}</tr>`}).join('')}</tbody></table></div></div>`;
  wirePlan(el)}
 function wirePlan(el){const t=el.querySelector('#rPlanTog');if(t)t.onclick=e=>{e.preventDefault();R.planOpen=!R.planOpen;renderPlan()};
@@ -1333,8 +1554,8 @@ function wirePlan(el){const t=el.querySelector('#rPlanTog');if(t)t.onclick=e=>{e
    upd('d',d.value===''?0:Math.max(6,Math.round(+d.value)));d.classList.toggle('ed',d.value!=='');r.placeholder=curveOf(looseDepth(si)).join(':')};
   if(r)r.onchange=()=>{const v=r.value.trim(),a=v.split(/[:,\s]+/).map(Number);
    if(!v){upd('r',null);r.classList.remove('ed');d.value='';upd('d',0);d.classList.remove('ed');return}
-   if(a.length!==6||a.some(x=>!(x>=0)||x%1)||!sum(a)){r.classList.add('bad');r.title='Enter 6 whole numbers, e.g. 1:2:3:3:2:1';return}
-   r.classList.remove('bad');r.title='XS:S:M:L:XL:XXL';r.value=a.join(':');r.classList.add('ed');d.value=sum(a);d.classList.add('ed');
+   if(a.length!==6||a.some(x=>!(x>=0)||x%1)||!sum(a)){r.classList.add('bad');r.title='Enter 6 whole numbers XS:S:M:L:XL:XXL, e.g. 0:2:2:2:2:0 (0 = size not needed)';return}
+   r.classList.remove('bad');r.title='XS:S:M:L:XL:XXL. A 0 means the size is not needed';r.value=a.join(':');r.classList.add('ed');d.value=sum(a);d.classList.add('ed');
    const p=PLAN.get(si)||{};p.d=sum(a);PLAN.set(si,p);upd('r',a)};
   const i=()=>prioOrder(sts).indexOf(si);
   const up=tr.querySelector('.up');if(up)up.onclick=()=>move(si,i()-1);const dn=tr.querySelector('.dn');if(dn)dn.onclick=()=>move(si,i()+1);
@@ -1443,7 +1664,7 @@ let LAST=[],LASTPER=[],RAN=false,LASTSUM=null;
 document.getElementById('aRun').onclick=()=>{
  const t0=performance.now(),sts=scopeStores(),{m,per}=budgets(sts),exh=false,
   use=exh?sts:per.filter(x=>sum(x[1].cats)>0).map(x=>x[0]),ks=poolSkus();
- const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,newFirst:true,budget:m,spill:R.share==='all'&&R.cat==='both'?[0,1]:null,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol}):[];
+ const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf,looseOf,edgeOpt:document.getElementById('aEdge').checked},weights(),{fresh:true,newFirst:true,budget:m,spill:R.share==='all'&&R.cat==='both'?[0,1]:null,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol}):[];
  if(out.length){const ag=k=>{const d=daysSince(K[k][29]);return d<0?1e4:d};out.sort((p,q)=>ag(p.k)-ag(q.k))}   // newest WH inward first
  LAST=out;LASTPER=per;RAN=true;renderAlloc(out,ks,sts,per,performance.now()-t0);document.getElementById('aCsv').disabled=!out.length;document.getElementById('aSo').disabled=!out.length;document.getElementById('aSave').disabled=!out.length;
 };
@@ -1526,7 +1747,7 @@ function renderAlloc(out,ks,sts,per,ms){
  ${lowMin?`<div class="warn" style="margin-top:4px">${lowMin} store(s) ended below the minimum (not enough fresh SKUs / WH stock that fit) — see the budget table.</div>`:''}
  ${nd?`<div class="warn" style="margin-top:4px">${nd} store(s) held back: the store has fresh room, but ${runCats()} ${R.cat==='both'?'are':'is'} already at or above category base (use "Force allocate" above to include them).</div>`:''}
  ${nb?`<div class="warn" style="margin-top:4px">${nb} store(s) held back: short in ${runCats()}, but the store is already at or above its fill target (use "Force allocate" above to send only the shortfall).</div>`:''}
- ${minNote(out)}${ruleNote(out)}${blockNote()}
+ ${minNote(out)}${ratioNote(out)}${ruleNote(out)}${blockNote()}
  ${exN.length?`<div class="hint" style="margin-top:4px">Exhaust stock: ${f0(sum(exN.map(r=>r.units)))} units in ${exN.length} extra lines beyond the budgets (tagged "exhaust").</div>`:''}
  ${noProj?`<div class="hint" style="margin-top:4px">${noProj} fresh-pool SKUs have no demand projection (no similar SKUs) and were skipped.</div>`:''}
  ${!out.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no store in scope has budget (fill after JIT + IST already ≥ '+Math.round(D.fresh.fill_budget*100)+'%), or no fresh SKU clears the demand bar.</div>':''}
@@ -1612,6 +1833,8 @@ document.getElementById('howAlloc').innerHTML=HOW_FRESH;
  document.addEventListener('mouseout',e=>{if(e.target.closest&&e.target.closest('.skuhov'))tip.style.display='none'})}
 runUI();renderRF();refresh2();buildAlerts();nudges();renderRecent();
 const hq=location.hash.slice(1);if(hq&&idx[hq.toUpperCase()]!==undefined)showSku(hq);
+else if(hq.startsWith('gh/')){const [v,d,val,cl,bc]=hq.slice(3).split('/').map(x=>decodeURIComponent(x||''));if(['cluster','global'].includes(v)){GH.view=v;if(GH_DIMS.some(x=>x[0]===d))GH.dim=d;GH.val=val||null;GH.clus=cl||null;
+ tabGo('health');ghRender();const si=bc?S.findIndex(s=>String(s[0])===bc):-1;if(si>=0)ghOpenStore(si)}}
 
 // ================================================================ SAVED ALLOCATIONS (log, performance, remarks -> store rules)
 // Saved in the Worker (KV, auto-deleted after 35 days); performance = offline sales since the allocation date, computed by
