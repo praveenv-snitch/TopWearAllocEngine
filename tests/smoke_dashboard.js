@@ -556,27 +556,67 @@ ok(v11d.looseOk && v11d.ppOk && v11d.lines > 0, 'depth 24 = 2 full sets per styl
     ok(/full size set not possible: .*XXL 0 on hand/.test(r.txt) && /Edge sizes optional/.test(r.txt) && /projected demand/.test(r.txt), 'specific reason text instead of the catch-all');
   }
   ok(r.pr === '[0,2,2,2,2,0] false null', 'ratio input validation'); }
-// --- v25: Global / Cluster offline health, drill-down, store slide-over, actions
-{ const r = JSON.parse(ev(`(()=>{tabGo('health');GH.view='global';GH.val=null;GH.clus=null;ghRender();const o=document.getElementById('ghOut');
-   const dims=o.querySelectorAll('.ghd').length,chips=o.querySelectorAll('.ghc').length,hidden=document.getElementById('hStoresCard').style.display==='none',acts=o.querySelectorAll('.act').length;
-   const c=o.querySelector('.ghc');c.click();const drill=!!document.getElementById('ghDrill'),causes=document.querySelectorAll('#ghDrill .cause').length,crumb=document.getElementById('ghCrumb').textContent;
-   const ct=[...document.querySelectorAll('#ghDrill .cause')].map(x=>x.textContent).join(' | ');
-   const st=document.querySelector('#ghDrill .hb[data-gs]');let ov=false,under=false,detail=false,closed=false;
+// --- v25: Global / Cluster offline health: KPIs, benchmark + unit toggles, attribute accordion, drill-down, slide-over, actions
+{ const r = JSON.parse(ev(`(()=>{tabGo('health');Object.assign(GH,{view:'global',val:null,clus:null,open:'mix',sg:null,unit:'u'});CBENCH='sales';MBENCH='sales';applyCatMix();ghRender();const o=()=>document.getElementById('ghOut');
+   const kl=[...o().querySelectorAll('.kpi span')].map(x=>x.textContent).join('|');
+   const cards=o().querySelectorAll('.ghd').length,openDefault=!!o().querySelector('.ghd.on[data-go="mix"]')&&!!o().querySelector('.ghdet'),hidden=document.getElementById('hStoresCard').style.display==='none';
+   const rows=[...o().querySelectorAll('.ghdet .gr')],cls=new Set(rows.map(x=>x.querySelector('.dv .b').className.split(' ')[1]));
+   o().querySelector('.ghd[data-go="col"]').click();const colOpen=!!o().querySelector('.ghd.on[data-go="col"]')&&!o().querySelector('.ghd.on[data-go="mix"]');
+   o().querySelector('.ghd[data-go="col"]').click();const closed=!o().querySelector('.ghdet')&&!o().querySelector('.ghd.on');
+   o().querySelector('.ghd[data-go="mix"]').click();
+   const v1=o().querySelector('.ghd[data-go="mix"] .ghd3 b').textContent;GH.unit='pp';ghRender();const v2=o().querySelector('.ghd[data-go="mix"] .ghd3 b').textContent;GH.unit='u';
+   const sb=o().querySelectorAll('.kpi b')[1].textContent;CBENCH='ideal';MBENCH='ideal';applyCatMix();ghRender();const ib=o().querySelectorAll('.kpi b')[1].textContent,kl2=[...o().querySelectorAll('.kpi span')].map(x=>x.textContent).join('|');
+   CBENCH='sales';MBENCH='sales';applyCatMix();ghRender();
+   const sg=[...o().querySelectorAll('[data-gsg]')].map(x=>+x.querySelector('b').textContent),sgN=sum(sg);
+   o().querySelector('[data-gsg="over"]').click();const sgList=o().querySelectorAll('.ghsg .hb').length;GH.sg=null;ghRender();
+   const g=o().querySelector('.ghdet .gr');g.click();const drill=!!document.getElementById('ghDrill'),causes=document.querySelectorAll('#ghDrill .cause').length,ct=[...document.querySelectorAll('#ghDrill .cause')].map(x=>x.textContent).join(' | ');
+   const overList=[...document.querySelectorAll('#ghDrill h3')].some(x=>/Over-stocked stores/.test(x.textContent));
+   const u1=document.querySelector('#ghDrill table.mini2 td.n')?.textContent||'';GH.sv='styles';ghRender();const u2=document.querySelector('#ghDrill table.mini2 td.n')?.textContent||'',styHead=[...document.querySelectorAll('#ghDrill table.mini2 th')].pop()?.textContent;GH.sv='units';ghRender();
+   const st=document.querySelector('#ghDrill .hb[data-gs]');let ov=false,under=false,detail=false,closedOv=false;
    if(st){st.click();ov=document.getElementById('ghOv').classList.contains('on');under=!!document.getElementById('ghDrill');detail=!!document.querySelector('#ghOvBody #storeDetail .kpi');
-    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));closed=!document.getElementById('ghOv').classList.contains('on')&&!!document.getElementById('ghDrill')}
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));closedOv=!document.getElementById('ghOv').classList.contains('on')&&!!document.getElementById('ghDrill')}
    const hash=location.hash.startsWith('#gh/global/');
-   GH.view='cluster';GH.val=null;ghRender();const cells=document.querySelectorAll('#ghOut td.ghcell').length,cell=document.querySelector('#ghOut td.ghcell[data-gcl]');
-   let cl=false;if(cell){cell.click();cl=!!GH.clus&&!!document.getElementById('ghDrill')}
-   GH.view='global';GH.clus=null;GH.val=null;ghRender();const a=document.querySelector('#ghOut [data-ga="alloc"]');let went=false;if(a){a.click();went=document.getElementById('t-alloc').classList.contains('on')}
+   GH.view='cluster';GH.val=null;GH.open='mix';ghRender();const cell=document.querySelector('#ghOut td.ghcell[data-gcl]');let cl=false;if(cell){cell.click();cl=!!GH.clus&&!!document.getElementById('ghDrill')}
+   GH.view='global';GH.clus=null;GH.val=null;ghRender();const acts=o().querySelectorAll('.act').length,more=!!o().querySelector('#ghActAll');
    tabGo('health');GH.view='stores';ghRender();const back=document.getElementById('hStoresCard').style.display==='';
-   return JSON.stringify({dims,chips,hidden,acts,drill,causes,crumb,ct:ct.slice(0,300),ov,under,detail,closed,hash,cells,cl,hasAlloc:!!a,went,back})})()`));
+   return JSON.stringify({kl,kl2,cards,openDefault,hidden,cls:[...cls],colOpen,closed,v1,v2,sb,ib,sg,sgN,sgList,drill,causes,ct:ct.slice(0,240),overList,u1,u2,styHead,ov,under,detail,closedOv,hash,cl,acts,more,back})})()`));
   console.log('  v25:', JSON.stringify(r));
-  ok(r.dims === 8 && r.chips > 5 && r.hidden, 'Global view: 8 attribute totals + heatmap chips, store table hidden');
-  ok(r.drill && r.causes > 0 && /›/.test(r.crumb) && /(Shortage in|No .* stock in|Stock exists but not allocated yet|Overall)/.test(r.ct), 'drill-down: contributing stores + specific cause messages + breadcrumb');
-  ok(r.ov && r.under && r.detail && r.closed, 'store opens in a slide-over without closing the global view; Esc closes it');
-  ok(r.hash, 'view state kept in the URL hash');
-  ok(r.cells > 0 && r.cl, 'Cluster view: cluster x value heatmap, a cell drills into cluster + value');
-  ok(!r.hasAlloc || r.went, 'Allocate action jumps to the Allocation Engine');
-  ok(r.acts > 0 && r.back, 'global action items; back to the Stores view'); }
+  ok(/sales base/.test(r.kl) && /net stock after JIT/.test(r.kl) && /sales demand fill/.test(r.kl) && /sales delta/.test(r.kl) && /category base/.test(r.kl2) && /category fill after JIT/.test(r.kl2) && /category delta/.test(r.kl2), 'KPIs follow the Sales / Ideal mix toggle (renamed JIT labels)');
+  ok(r.sb !== r.ib, 'Sales base and category base differ');
+  ok(/short stores\|over-stocked stores\|ideal stores/.test(r.kl) && r.sgN > 0 && r.sgList === r.sg[1], 'short / over-stocked / ideal store groups, click lists them');
+  ok(r.cards === 8 && r.openDefault && r.hidden, '8 attribute cards, Meta open by default');
+  ok(r.colOpen && r.closed, 'clicking a card opens it, clicking the open card closes it');
+  ok(r.cls.length >= 2 && r.cls.every(c => ['short','over','bal'].includes(c)), 'every value shown: short red / over green / balanced blue');
+  ok(/u$/.test(r.v1) && /pp$/.test(r.v2), 'units / pp toggle');
+  ok(r.drill && r.causes > 0 && r.overList && /(Shortage in|No .* stock in|Stock exists but not allocated yet|Overall)/.test(r.ct), 'drill-down: causes + over-stocked stores');
+  ok(r.u1 !== r.u2 && r.styHead === 'SKUs', 'WH by size: units / styles toggle');
+  ok(r.ov && r.under && r.detail && r.closedOv && r.hash, 'store slide-over over the global view; Esc closes; hash kept');
+  ok(r.cl, 'Cluster view: cell drills into cluster + value');
+  ok(r.acts > 0 && r.acts <= 5 && r.back, 'action items (top 5) and back to Stores'); }
+// --- v26: sales history chart, focused allocation, Store plan edge checkbox
+{ const r = JSON.parse(ev(`(()=>{tabGo('health');Object.assign(GH,{view:'global',val:null,clus:null,open:null,hm:'s7'});ghRender();const c=()=>document.getElementById('ghHistCard');
+   const has=!!c()&&!!c().querySelector('svg'),paths=c().querySelectorAll('svg path').length,leg=c().querySelectorAll('[data-gl]').length;
+   const h=ghHistData(ghScope()),last=h?h.A.s7[0][h.wk.length-1]:0,brand=h?h.A.s7[2][h.wk.length-1]:0;
+   c().ghShow(h.wk.length-1);const tip=c().querySelector('#ghTip').textContent;
+   const res={};for(const m of ['share','str','doi','inv','opt']){GH.hm=m;ghRender();res[m]=c().querySelectorAll('svg path').length}GH.hm='s7';ghRender();
+   c().querySelector('[data-gl]').click();const hid=c().querySelectorAll('svg path').length;GH.hide.clear();ghRender();
+   // focused allocation: Meta value with the biggest net gap
+   const ag=ghAgg(ghScope()),v=[...ag.A.mix.values()].sort((p,q)=>(q.short-q.excess)-(p.short-p.excess))[0].v;
+   const ks=Object.keys(POOL).map(Number),sts=ghScope(),{m}=budgets(sts);
+   const out=allocate(ks,sts,'fresh',{...cfgNow(),setsOf,looseOf},weights(),{fresh:true,budget:m,focus:{dim:'mix',val:v}});
+   const G=new Map(),gap=si=>sum([0,1].map(cc=>D.health[si][cc]?Math.max(0,(gapsOf(G,si,cc,1.2,1.2).mix||{})[v]||0):0));
+   const by=new Map();out.forEach(r=>by.set(r.si,(by.get(r.si)||0)+r.units));
+   const onlyVal=out.every(r=>W[K[r.k][27]]===v),onlyShort=[...by.keys()].every(si=>gap(si)>0),capOk=[...by].every(([si,u])=>u<=gap(si)*2+12);
+   const note=focusNote(out);
+   ghAct('alloc','mix',v);const chip=!!document.getElementById('rFocusX'),focus=JSON.stringify(R.focus);document.getElementById('rFocusX').click();const cleared=R.focus===null;
+   R.planOpen=true;renderPlan();const pe=document.getElementById('rPlanEdge');pe.checked=true;pe.onchange();const synced=document.getElementById('aEdge').checked;document.getElementById('aEdge').checked=false;R.planOpen=false;renderPlan();
+   return JSON.stringify({has,paths,leg,last,brand,tip:tip.slice(0,120),res,hid,v,lines:out.length,onlyVal,onlyShort,capOk,stores:by.size,note:note.replace(/<[^>]+>/g,'').slice(0,200),chip,focus,cleared,synced,pe:!!pe})})()`));
+  console.log('  v26:', JSON.stringify(r));
+  ok(r.has && r.paths >= 2 && r.leg >= 2 && r.last > 0 && r.brand > r.last, 'sales history: category vs brand lines, brand above category');
+  ok(/Week to/.test(r.tip) && /Brand/.test(r.tip), 'chart tooltip shows every series');
+  ok(Object.values(r.res).every(n => n >= 2) && r.hid === r.paths - 1, 'metric toggle (share / STR / DOI / inventory / options) and legend hide');
+  ok(r.lines > 0 && r.onlyVal && r.onlyShort && r.capOk && /Focused on Meta/.test(r.note), 'focused allocation: only that value, only short stores, within each store gap');
+  ok(r.chip && r.cleared, 'Store Health Allocate sets a removable focus chip in the Allocation Engine');
+  ok(r.pe && r.synced, 'Store plan: Edge sizes optional checkbox synced with step 4'); }
 console.log('\nerrors:', errs.length, errs.slice(0, 3), '| failed checks:', fails.length ? fails : 'none');
 process.exit(errs.length || fails.length ? 1 : 0);
