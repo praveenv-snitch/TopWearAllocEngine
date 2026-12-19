@@ -19,7 +19,7 @@ import pytz
 from engine import config as C, demand, embeddings, health, similarity
 
 DATASETS = ["products", "store_sku", "stores", "ideal_mix", "size_sales", "b2b", "fresh_pool", "pp_codes", "fac_stock",
-            "replen_inputs", "cat_delta", "so_uc", "so_cost", "so_b2b_max"]
+            "replen_inputs", "cat_delta", "so_uc", "so_cost", "so_b2b_max", "hist_sales"]
 TEMPLATE = Path(__file__).resolve().parent.parent / "web" / "template.html"
 IMG_PREFIX = "https://cdn.shopify.com/s/files/1/0420/7073/7058/files/"
 
@@ -42,6 +42,33 @@ SO_UC_COLS = ["STORE CODE", "Store Name", "Short Name", "CHANNEL", "EMAIL ID", "
               "Billing Address Name", "Billing Address Line 1", "Billing Address Line 2", "Billing Address City",
               "Billing Address State", "Billing Address Pincode", "Billing Address Phone"]
 SO_SIZE_CODE = {"3XL": "XXXL"}          # size suffix of item codes, as SKU_SIZE on the page
+
+
+HIST_GRPS = ["SHIRTS", "T-SHIRTS", "BRAND"]
+
+
+def _hist(d, bcs):
+    """Sales history for Store Health: weeks (oldest first) and per store BC one flat list
+    [S7 x grp x week ..., INV x grp x week ..., OPT x grp x week ...] (grp in HIST_GRPS order)."""
+    h = d.get("hist_sales", pd.DataFrame())
+    if not len(h):
+        return {"wk": [], "grp": HIST_GRPS, "by": {}}
+    h = h.copy()
+    h["WK"] = pd.to_datetime(h["WK"]).dt.strftime("%Y-%m-%d")
+    wks = sorted(h["WK"].unique())
+    wi, gi, nw, ng = {w: i for i, w in enumerate(wks)}, {g: i for i, g in enumerate(HIST_GRPS)}, len(wks), len(HIST_GRPS)
+    by = {}
+    for r in h.itertuples():
+        try:
+            bc = int(float(r.BC))
+        except (TypeError, ValueError):
+            continue
+        if bc not in bcs or r.GRP not in gi:
+            continue
+        a = by.setdefault(bc, [0] * (3 * ng * nw))
+        j = gi[r.GRP] * nw + wi[r.WK]
+        a[j], a[ng * nw + j], a[2 * ng * nw + j] = int(_f0(r.S7)), int(_f0(r.INV)), int(_f0(r.OPT))
+    return {"wk": wks, "grp": HIST_GRPS, "by": {str(k): v for k, v in by.items()}}
 
 
 def _so_ref(d, sku_groups, bcs, in_wh):
@@ -440,6 +467,7 @@ def main():
     # only SKUs with WH stock can be on a sale order: cost prices are sent for those alone (page size)
     in_wh = set(prods.loc[(prods["WH_N"].fillna(0) + prods["WH_S"].fillna(0)) > 0, "SKU"])
     so_ref = _so_ref(d, [k[0] for k in skus], set(int(b) for b in store_rows["BC"]), in_wh)
+    hist = _hist(d, set(int(b) for b in store_rows["BC"]))
     for i, r in store_rows.iterrows():
         store_out.append([int(r.BC), _s(r.STORE_NAME), _s(r.STORE_TYPE), _s(r.STATE), _s(r.CITY),
                           _s(r.ZONE) or "UNMAPPED", _s(r.CLUSTER) or "UNMAPPED", _s(r.CITY_CLUSTER),
@@ -462,7 +490,7 @@ def main():
         "calib": calib, "mixKeys": mix_keys, "palette": palette, "bands": bands,
         "weights": C.ALLOC_DEFAULT_WEIGHTS, "alloc": C.ALLOC, "rosMax": demand.ROS_MAX,
         "newDays": C.NEW_SKU_DAYS, "nudgeDays": C.NUDGE_DAYS, "freshDays": C.FRESH_DAYS,
-        "words": list(words), "stores": store_out, "health": health_out, "otherCats": other_out, "otherCatNames": oc_names, "so": so_ref, "skus": skus, "nb": nb_out, "nbVis": nb_vis, "nbMeta": nb_meta, "nbW": NB_W,
+        "words": list(words), "stores": store_out, "health": health_out, "otherCats": other_out, "otherCatNames": oc_names, "so": so_ref, "hist": hist, "skus": skus, "nb": nb_out, "nbVis": nb_vis, "nbMeta": nb_meta, "nbW": NB_W,
         "packs": C.PACKS, "pool": {str(k): v for k, v in pool.items()}, "ppCodes": {str(k): v for k, v in used.items()},
         "fresh": C.FRESH_RUN, "replen": replen_pl, "replenCfg": C.REPLEN, "repeat": repeat_b64, "facStock": fac_stock, "ppFac": pp_fac, "calibPct": C.SIM["calibration_percentile"], "stock": stock_b64, "stockW": 20, "sentRows": sent_b64, "skuStr": sku_str_b64,
         "nStores": len(st_bc),
