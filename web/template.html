@@ -112,6 +112,20 @@ th[title]{text-decoration:underline dotted;text-underline-offset:3px}
 .ghdims{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px;margin:6px 0 12px}
 .ghd{position:relative;text-align:left;border:1px solid var(--line);border-radius:9px;background:#fff;padding:6px 8px 9px;cursor:pointer;overflow:hidden}.ghd span{display:block;font-size:11px;color:var(--mut)}.ghd b{font-size:16px}
 .ghd i{position:absolute;left:0;bottom:0;height:3px;background:var(--bad);border-radius:0 3px 3px 0}.ghd:hover,.ghd.on{border-color:var(--acc)}.ghd.on{background:#eef2ff}
+.ghd3{display:flex;gap:10px;align-items:baseline}.ghd3 b{font-size:14px}.ghd3l{display:flex;gap:10px;font-size:10px;color:var(--mut)}.ghd3l em{font-style:normal}
+.ghd .stk{position:absolute;left:0;right:0;bottom:0;height:4px;display:flex;background:#eef0f4}.ghd .stk i{display:block;height:100%;position:static}
+.blu{color:var(--acc)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 3px 0 8px;vertical-align:0}.dot.bad{background:var(--bad)}.dot.good{background:var(--good)}.dot.blu{background:var(--acc)}
+.ghdet{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}.ghrows{max-height:420px;overflow:auto;margin-top:6px}
+.gr{display:grid;grid-template-columns:minmax(120px,1.1fr) 2fr 82px 64px;gap:8px;align-items:center;font-size:12px;padding:3px 6px;border-radius:6px;cursor:pointer}.gr:hover,.gr.on{background:#f5f8ff}
+.gr .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gr .n{text-align:right;font-weight:600}.gr .s{font-size:11px;text-align:right}
+.dv{position:relative;height:12px;background:#f3f4f6;border-radius:6px}.dv .mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#9aa3b2}
+.dv .b{position:absolute;top:0;height:100%;border-radius:6px}.dv .b.short{background:var(--bad)}.dv .b.over{background:var(--good)}.dv .b.bal{background:var(--acc)}
+.ghsg{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.ghsgl{max-height:240px;overflow:auto;columns:2 360px}.ghsgl .hb{break-inside:avoid}
+.ghleg{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px}.ghleg .lg{display:flex;gap:6px;align-items:center;border:1px solid var(--line);background:#fff;border-radius:8px;padding:3px 8px;font-size:12px;cursor:pointer}
+.ghleg .lg i{display:inline-block;width:14px;height:4px;border-radius:2px}.ghleg .lg.off{opacity:.4}
+.ghchart{position:relative}.ghsvg{width:100%;height:auto;display:block}.ghsvg .grid{stroke:#e8ebf0}.ghsvg .ax{font-size:11px;fill:var(--mut)}.ghsvg .cross{stroke:#9aa3b2;stroke-dasharray:3 3}
+.ghtip{display:none;position:absolute;top:8px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;box-shadow:0 6px 18px #0002;pointer-events:none;min-width:170px}
+.ghtip i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 .ghheat{display:grid;grid-template-columns:96px 1fr;gap:8px 12px;align-items:start}.ghl{font-size:12px;color:var(--mut);padding-top:4px}.ghl.on{color:var(--acc);font-weight:700}
 .ghchips{display:flex;flex-wrap:wrap;gap:5px}.ghc{border:1px solid #0000;border-radius:8px;padding:3px 8px;font-size:12px;cursor:pointer;transition:transform .08s}.ghc b{margin-left:6px}
 .ghc:hover{transform:translateY(-1px);box-shadow:0 2px 8px #0002}.ghc.on{outline:2px solid var(--acc);outline-offset:1px}
@@ -328,13 +342,15 @@ const ZN=z=>z?'South':'North',szList=a=>(a||[]).map(i=>SZ[i]).join(' / ');
 const lineSzNote=r=>(r.zero&&r.zero.length?` <span class="mut" title="Set ratio ${esc(r.rt||'')} (XS:S:M:L:XL:XXL): a 0 means the size is not needed">· ratio ${esc(r.rt||'')}, no ${szList(r.zero)}</span>`:'')
  +(r.miss&&r.miss.length?` <span class="warn" title="Edge sizes optional: not on hand in ${ZN(r.z)} WH, so only the pivotal sizes were sent">⚠ ${szList(r.miss)} left out</span>`:'');
 const lineCheck=r=>r.miss&&r.miss.length?'NOTE: '+szList(r.miss)+' not on hand in '+ZN(r.z)+' WH - left out (edge sizes optional)':'';
+function focusNote(out){const f=out.focus;if(!f)return '';
+ return `<div class="hint" style="margin-top:6px"><b>Focused on ${esc(ghName(f.dim))} = ${esc(f.val)}</b>: ${f.stores} store${f.stores===1?'':'s'} short of it (${f0(f.gap)} gap units); ${f0(f.units)} units sent to ${f.reached} store${f.reached===1?'':'s'} (${f.gap?pc(Math.min(1,f.units/f.gap)):'–'} of the gap). Stores not short of it get none; budgets and fill ceilings still apply.</div>`}
 function ratioNote(out){const z=out.filter(r=>r.zero&&r.zero.length),m=out.filter(r=>r.miss&&r.miss.length);let h='';
  const grp=(rs,f)=>{const g=new Map();rs.forEach(r=>{const key=f(r);g.set(key,(g.get(key)||0)+1)});return [...g]};
  if(z.length)h+=`<div class="hint" style="margin-top:6px">Allocated as per the set ratio: ${grp(z,r=>'ratio '+r.rt+' → '+szList(r.zero)+' not given').map(([t,n])=>`<b>${esc(t)}</b> on ${n} line${n>1?'s':''}`).join(' · ')}. A 0 in the ratio means the size is not needed.</div>`;
  if(m.length)h+=`<div class="warn" style="margin-top:6px">Edge sizes optional, only pivotal sizes sent: ${grp(m,r=>szList(r.miss)+' not on hand in '+ZN(r.z)+' WH').map(([t,n])=>`${esc(t)}, left out on ${n} line${n>1?'s':''}`).join(' · ')}.</div>`;
  return h}
 // per-SKU reasons a store x SKU line was not sent (allocate opts.why)
-const WHY_TXT={carried:'already carry it (Fresh mode skips them)',demand:'projected demand too low for a fresh line',rule:'blocked by a store rule',gate:'not eligible for replen (Store_Replen gate: sell-through / core / exclusion)',
+const WHY_TXT={focus:'not short in the focused attribute (or the set is far bigger than its gap)',carried:'already carry it (Fresh mode skips them)',demand:'projected demand too low for a fresh line',rule:'blocked by a store rule',gate:'not eligible for replen (Store_Replen gate: sell-through / core / exclusion)',
  catfull0:'Shirts already at the fill ceiling',catfull1:'T-shirts already at the fill ceiling',colours:'colours-per-style cap reached',min:'under the minimum units per store per WH',
  big:'size set bigger than the room left',doi:'would sit beyond the store DOI cap',family:'colour family does not fit the room',exh:'exhaust prepacks only (loose stays in the WH)',late:'stock or room used by better lines first'};
 function skuWhyLines(o){const res=[],ns=o.n.stock||0;
@@ -532,7 +548,7 @@ function allocate(ks,sts,mode,cfg,w,opts){opts=opts||{};const min=opts.minSW!=nu
   for(const key of low)if(!seen.has(key)){seen.add(key);const [si,fac]=key.split('|');whHeld.push({si:+si,fac,units:u.get(key)})}
   out.forEach((r,i)=>{if(FS[i].some(x=>low.has(r.si+'|'+x.fac)))banL.add(r.si*K.length+r.k)})}     // drop those lines, re-run: the stock goes elsewhere
  if(min>0)for(let g=0;g<10;g++){const {FS,low}=lowOf(out);if(!low.size)break;                         // safety: never ship a store x facility below the minimum
-  const keep=out.filter((r,i)=>!FS[i].some(x=>low.has(r.si+'|'+x.fac)));for(const k of ['ruleSkips','replenHeld','ruleLess','why','pre','skuWhy'])keep[k]=out[k];out=keep}
+  const keep=out.filter((r,i)=>!FS[i].some(x=>low.has(r.si+'|'+x.fac)));for(const k of ['ruleSkips','replenHeld','ruleLess','why','pre','skuWhy','focus'])keep[k]=out[k];out=keep}
  out.whHeld=whHeld;out.minSW=min;return out}
 function allocate1(ks,sts,mode,cfg,w,opts){
  opts=opts||{};
@@ -550,9 +566,13 @@ function allocate1(ks,sts,mode,cfg,w,opts){
  let maxStr=0;for(const si of sts)for(const c of [0,1]){const h=D.health[si][c];if(h)maxStr=Math.max(maxStr,h.str)}
  const skips=[],held=[],cand=[],minP=opts.fresh?(D.fresh.min_proj_30d||2)/30:0,clusOf=new Map();
  const clusterFactor=(k,si)=>{if(!clusOf.has(k))clusOf.set(k,clusterRank(k).fac);return clusOf.get(k).get(S[si][6])||0};
+ // focus (Store Health "Allocate X"): only SKUs with that attribute value, only stores short in it, and a store's lines of it
+ // stop when its gap (units, consumed as lines are committed) is used up; a set goes only if the gap left is >= half of it
+ const FOC=opts.focus&&opts.focus.dim!=='size'?opts.focus:null,FK={mix:'mix',col:'col',band:'band',slv:'slv',fit:'fit',collar:'collar',material:'material'}[FOC&&FOC.dim];
+ const focGap=x=>FOC?((gaps(x.si,x.f.c)[FK]||{})[FOC.val]||0):Infinity;
  const PRE=new Map(),PREK=new Map(),pre=(si,w,k)=>{const o=PRE.get(si)||{};o[w]=(o[w]||0)+1;PRE.set(si,o);
   if(k!=null){const q=PREK.get(k)||{};q[w]=(q[w]||0)+1;PREK.set(k,q)}};   // per store (and per SKU): lines that never became candidates
- for(const k of ks){if(!poolOf(k))continue;for(const si of sts){
+ for(const k of ks){if(!poolOf(k)||FOC&&skuVal(k,FOC.dim)!==FOC.val)continue;for(const si of sts){
   const f=storeFactors(si,k);if(!f)continue;f.clus=clusterFactor(k,si);const has=!!STOCK[si*K.length+k];
   const type=mode==='fresh'?'FRESH':mode==='replen'?'REPLEN':(has?'REPLEN':'FRESH');
   if(type==='FRESH'&&has){pre(si,'carried',k);continue}if(type==='REPLEN'&&!has)continue;
@@ -569,10 +589,11 @@ function allocate1(ks,sts,mode,cfg,w,opts){
  const famFull=(si,k)=>{const st=famSent.get(si+'|'+famOf(k));return st&&!st.has(k)&&st.size>=maxC};
  const taken=new Set();        // one line per store x SKU (a family colour is never picked again by the greedy pass)
  let WHY='';const no=w=>{WHY=w;return null};   // why the last evalC said no (budget-used reasons)
- const evalC=x=>{if(taken.has(x.si*K.length+x.k))return no('taken');const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return no('catfull'+x.f.c);if(x.type==='FRESH'&&famFull(x.si,x.k))return no('colours');const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,FB?cfg:cfgOwn);if(!line){x.bl=BLW.slice();return no('stock')}if(opts.banSW&&opts.banSW.has(x.si*2+line.z)||opts.banL&&opts.banL.has(x.si*K.length+x.k))return no('min');
+ const evalC=x=>{if(taken.has(x.si*K.length+x.k))return no('taken');const g=gaps(x.si,x.f.c),room=roomOf(g,x);if(room<=0)return no('catfull'+x.f.c);const fg=focGap(x);if(fg<=0)return no('focus');if(x.type==='FRESH'&&famFull(x.si,x.k))return no('colours');const line=buildLine(x.k,x.si,x.type,poolOf(x.k),x.f.p,FB?cfg:cfgOwn);if(!line){x.bl=BLW.slice();return no('stock')}if(opts.banSW&&opts.banSW.has(x.si*2+line.z)||opts.banL&&opts.banL.has(x.si*K.length+x.k))return no('min');
   if(EXH&&exPP&&line.packType!=='PREPACK')return no('exh');                      // exhaust prepacks only: loose stays in the WH
   if(x.less&&x.type==='REPLEN'){if(line.packType==='PREPACK'){if(line.packs>1){const n=Math.ceil(line.packs/2),r=D.packs.prepack[String(line.depth)];line.packs=n;line.split=r.map(v=>v*n);line.units=n*line.depth}}
    else{line.split=line.split.map(v=>Math.ceil(v/2));line.units=sum(line.split)}}            // store rule "send less": half the replen line
+  if(FOC&&line.units>2*fg)return no('focus');                                          // focus: never far beyond the store's gap
   if(line.units>room){if(x.type==='FRESH'||x.type==='REPLEN'||line.packType==='PREPACK')return no('big');   // fresh sets, replen lines (minimums / size check) and packs are never cut down
    line.split=line.split.map(v=>Math.floor(v*room/line.units));line.units=sum(line.split);if(!line.units)return no('big')}
   const st=STOCK[x.si*K.length+x.k],have=st?st[2]+st[7]:0,maxDoi=S[x.si][10]||90;
@@ -580,7 +601,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
   // colour family: start a style at a store only if its other available colours (up to the cap) also fit the room,
   // so the style goes complete; family colours themselves are committed right after (see commit)
   if(x.type==='FRESH'&&!x.force&&!famSent.has(x.si+'|'+famOf(x.k))){let need=line.units,n=1;
-   for(const k2 of FAM.get(famOf(x.k))||[]){if(n>=maxC)break;if(k2===x.k||!ksSet.has(k2)||STOCK[x.si*K.length+k2]||taken.has(x.si*K.length+k2))continue;
+   for(const k2 of FAM.get(famOf(x.k))||[]){if(n>=maxC)break;if(k2===x.k||!ksSet.has(k2)||STOCK[x.si*K.length+k2]||taken.has(x.si*K.length+k2)||FOC&&skuVal(k2,FOC.dim)!==FOC.val)continue;
     if(opts.ftype&&((opts.ftype==='fresh')===REPEAT.has(x.si*K.length+k2)))continue;const p2=poolOf(k2);if(!p2)continue;
     const l2=buildLine(k2,x.si,'FRESH',p2,0,FB?cfg:cfgOwn);if(l2){need+=l2.units;n++}}
    if(need>room)return no('family')}
@@ -590,6 +611,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
  const inwAge=new Map(),ageOf=k=>{if(!inwAge.has(k)){const d=daysSince(K[k][29]);inwAge.set(k,d<0?999:Math.min(d,999))}return inwAge.get(k)};
  const sc=(x,s)=>opts.newFirst?Math.min(s,99)-ageOf(x.k)*100:s;
  const nLines=new Map(),keyOf=(x,s)=>opts.order==='even'?sc(x,s)-(nLines.get(x.si)||0)*1e6:opts.order==='prio'&&opts.rank?sc(x,s)-(opts.rank.has(x.si)?opts.rank.get(x.si):1e3)*1e6:sc(x,s);
+ if(FOC){let n=0,gp=0;for(const si of sts){let u=0;for(const c of [0,1]){if(!D.health[si][c])continue;u+=Math.max(0,(gaps(si,c)[FK]||{})[FOC.val]||0)}if(u>0){n++;gp+=u}}FOC.stores=n;FOC.gap=gp}
  for(const x of cand){const e=evalC(x);if(e){x.v=keyOf(x,e.val.s);push(x)}}
 
  const commit=(x,e)=>{taken.add(x.si*K.length+x.k);nLines.set(x.si,(nLines.get(x.si)||0)+1);const {line,val}=e,pool=poolOf(x.k),g=gaps(x.si,x.f.c),before=poolUnits(pool,line.z);
@@ -608,7 +630,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
   const fk=famOf(x.k),key=x.si+'|'+fk,sent=famSent.get(key)||new Set();sent.add(x.k);famSent.set(key,sent);
   if(x.force)return;
   // colour family: send the other available colours of this style to the same store, best colour gap first
-  const sibs=(FAM.get(fk)||[]).filter(k2=>k2!==x.k&&ksSet.has(k2)&&!sent.has(k2)&&!STOCK[x.si*K.length+k2]&&poolOf(k2)
+  const sibs=(FAM.get(fk)||[]).filter(k2=>k2!==x.k&&ksSet.has(k2)&&!sent.has(k2)&&!STOCK[x.si*K.length+k2]&&poolOf(k2)&&!(FOC&&skuVal(k2,FOC.dim)!==FOC.val)
    &&!(opts.ftype&&((opts.ftype==='fresh')===REPEAT.has(x.si*K.length+k2))))
    .filter(k2=>{const rh=ruleHit(x.si,k2);if(rh&&rh.block){skips.push({si:x.si,k:k2,rule:rh.block});return false}return true})
    .map(k2=>({k:k2,si:x.si,f:storeFactors(x.si,k2),type:'FRESH',force:true})).filter(y=>y.f)
@@ -637,6 +659,7 @@ function allocate1(ks,sts,mode,cfg,w,opts){
   for(const x of cand){if(taken.has(x.si*K.length+x.k))continue;x.bl=null;if(evalC(x))WHY='late';if(WHY==='taken')continue;const o=add(x.k,WHY);if(WHY==='stock'&&x.bl)o.bl.push(...x.bl)}
   out.skuWhy=sw}
  out.ruleSkips=skips;out.replenHeld=held;out.ruleLess=out.filter(r=>r.less).length;
+ if(FOC)out.focus={dim:FOC.dim,val:FOC.val,stores:FOC.stores,gap:FOC.gap,units:sum(out.map(r=>r.units)),reached:new Set(out.map(r=>r.si)).size};
  return out;
 }
 const ALLOC_TIPS={store:'Store name (excluded: no base stock or unmapped cluster)',sku:'SKU group allocated',type:'FRESH = store does not carry the SKU; REPLEN = store carries it and needs sizes / depth',
@@ -1248,10 +1271,10 @@ const ghName=d=>(GH_DIMS.find(x=>x[0]===d)||[,d])[1],ghCats=()=>F.cat===''?[0,1]
 const SET_SHARE=[1,2,3,3,2,1].map(x=>x/12);       // demand split by size when the value is not a size (default fresh set)
 function skuVal(k,d){const c=K[k][1];if(d==='mix')return W[K[k][27]];if(d==='col'){const col=W[K[k][10]];return (D.palette[CATS[c]]||[]).includes(col)?col:'Other'}
  if(d==='band')return bandOf(k);if(d==='slv')return W[K[k][47]]||'Unknown';const a=ATTR3.find(x=>x[0]===d);return a?attrKey(k,a[1]):null}
-function ghAgg(sts){const cats=ghCats(),A={},T={base:0,catBase:0,net:0,short:0,stores:0,n:sts.length};GH_DIMS.forEach(([d])=>A[d]=new Map());
+function ghAgg(sts){const cats=ghCats(),A={},T={base:0,catBase:0,net:0,short:0,stores:0,B:0,n:sts.length};GH_DIMS.forEach(([d])=>A[d]=new Map());
  const put=(d,v,si,u)=>{if(!isFinite(u)||!u)return;let o=A[d].get(v);if(!o){o={v,short:0,excess:0,st:new Map()};A[d].set(v,o)}if(u>0)o.short+=u;else o.excess-=u;o.st.set(si,(o.st.get(si)||0)+u)};
  for(const si of sts){let ss=0;T.base+=S[si][12]||0;for(const c of cats){const h=D.health[si][c];if(!h||!h.base)continue;
-   T.catBase+=h.catBase;T.net+=h.netIst;const dl=Math.max(0,h.catBase-h.netIst);T.short+=dl;ss+=dl;const g=gapsOf(new Map(),si,c,1.2,1.2);
+   T.catBase+=h.catBase;T.net+=h.netIst;T.B+=h.base;const dl=Math.max(0,h.catBase-h.netIst);T.short+=dl;ss+=dl;const g=gapsOf(new Map(),si,c,1.2,1.2);
    for(const x in g.mix)put('mix',x,si,g.mix[x]);for(const x in g.col)put('col',x,si,g.col[x]);for(const x in g.band)put('band',x,si,g.band[x]);
    for(const x in g.slv)put('slv',x,si,g.slv[x]);for(const [a] of ATTR3)for(const x in g[a])put(a,x,si,g[a][x]);g.size.slice(0,6).forEach((u,i)=>put('size',SZ[i],si,u))}
   if(ss>0)T.stores++}
@@ -1259,12 +1282,13 @@ function ghAgg(sts){const cats=ghCats(),A={},T={base:0,catBase:0,net:0,short:0,s
  return {A,T}}
 let GH_SUP=null;
 function ghSupply(d){const cats=ghCats(),key=d+'|'+cats+'|'+RES.live;if(GH_SUP&&GH_SUP.key===key)return GH_SUP.m;const m=new Map(),z6=()=>[[0,0,0,0,0,0],[0,0,0,0,0,0]];
- const get=v=>{let o=m.get(v);if(!o){o={fresh:z6(),all:z6(),fpk:[0,0],apk:[0,0],held:[0,0],skus:[new Set(),new Set()],fsk:[0,0],broken:[0,0],brokenSk:[[],[]]};m.set(v,o)}return o};
+ const get=v=>{let o=m.get(v);if(!o){o={fresh:z6(),all:z6(),fsty:z6(),asty:z6(),fpk:[0,0],apk:[0,0],held:[0,0],skus:[new Set(),new Set()],fsk:[0,0],broken:[0,0],brokenSk:[[],[]]};m.set(v,o)}return o};
  for(let k=0;k<K.length;k++){if(!cats.includes(K[k][1]))continue;const fp=freshPool(k),pp=placementPool(k),a=K[k],raw=[a[20],a[21]],p=POOL[k];
   const vals=d==='size'?SZ6.map(i=>[SZ[i],i]):[[skuVal(k,d),-1]];
   for(const [v,only] of vals){const o=get(v);
    for(const z of [0,1]){const take=(dst,src)=>{if(!src)return;SZ6.forEach(i=>{if(only<0||only===i)dst[z][i]+=Math.max(0,src[i]||0)})};
     take(o.fresh,fp&&fp.loose[z]);take(o.all,pp&&pp.loose[z]);
+    SZ6.forEach(i=>{if(only<0||only===i){if(fp&&fp.loose[z][i]>0)o.fsty[z][i]++;if(pp&&pp.loose[z][i]>0)o.asty[z][i]++}});
     if(only<0){if(fp)o.fpk[z]+=fp.packs[z]*(fp.depth||0);if(pp)o.apk[z]+=pp.packs[z]*(pp.depth||0)}
     const free=pp?sum(SZ6.map(i=>only<0||only===i?pp.loose[z][i]:0)):0,tot=sum(SZ6.map(i=>only<0||only===i?(raw[z][i]||0):0));o.held[z]+=Math.max(0,tot-free);
     if(free>0||(fp&&sum(fp.loose[z])>0))o.skus[z].add(k);
@@ -1294,7 +1318,6 @@ function ghActions(ag,sts){const acts=[];
  for(const [d] of GH_DIMS)for(const o of ag.A[d].values())if(o.excess>=60){const n=[...o.st.values()].filter(u=>u<0).length;
   acts.push({u:o.excess*0.5,p:'Rebalance',cls:'mut',t:`Over-stocked <b>${esc(o.v)}</b> (${ghName(d)}): ${f0(o.excess)} units above benchmark at ${n} store${n>1?'s':''}. Pause fresh of it there and move it by IST to short stores.`,act:'nudge',d,v:o.v})}
  const seen=new Set();return acts.sort((p,q)=>q.u-p.u).filter(a=>{const key=a.p+a.d+a.v+a.t.slice(-40);if(seen.has(key))return false;seen.add(key);return true}).slice(0,12)}
-const ghHeat=(u,mx,neg)=>{const a=mx>0?Math.min(1,u/mx):0;return neg?`background:rgba(31,94,255,${(.06+.4*a).toFixed(2)})`:`background:rgba(194,52,43,${(.06+.5*a).toFixed(2)});${a>.6?'color:#fff':''}`};
 const ghScope=()=>{const sts=storesFiltered();return GH.clus?sts.filter(si=>S[si][6]===GH.clus):sts};
 function ghCrumb(){const el=document.getElementById('ghCrumb');if(!el)return;if(GH.view==='stores'){el.innerHTML='';return}
  const p=[`<a data-gc="root">${GH.view==='global'?'Global':'Clusters'}</a>`];if(GH.clus)p.push(`<a data-gc="clus">${esc(GH.clus)}</a>`);if(GH.val)p.push(`<a data-gc="val">${ghName(GH.dim)}: ${esc(GH.val)}</a>`);
@@ -1303,62 +1326,140 @@ function ghCrumb(){const el=document.getElementById('ghCrumb');if(!el)return;if(
 function ghHash(){const h='gh/'+[GH.view,GH.dim,GH.val||'',GH.clus||'',GH.ov!=null?S[GH.ov][0]:''].map(encodeURIComponent).join('/');try{history.replaceState(null,'','#'+h)}catch(e){}}
 function ghSeg(){const el=document.getElementById('ghSeg');if(!el)return;el.innerHTML=`<span class="mut" style="font-size:12px">View</span> ${radio('ghv',[['stores','Stores','Store-by-store table and detail'],['cluster','Clusters','Delta per cluster for one attribute; click a cell to drill in'],['global','Global','All stores in the filters combined: which attributes are short, which stores drive it, why, and what to do']],GH.view)}`;
  wireRadio(el,'ghv',v=>{GH.view=v;GH.val=null;GH.clus=null;ghCloseStore(true);ghRender()})}
+const GH_TOL=1;                                   // network deviation within ±1pp = balanced (blue)
+Object.assign(GH,{unit:'u',open:'mix',sv:'units',hm:'s7',sg:null,actAll:false,hide:new Set()});
+const ghCls=pp=>pp>=GH_TOL?'short':pp<=-GH_TOL?'over':'bal';
+const ghFmt=(u,B)=>GH.unit==='pp'?(B?(Math.abs(u)/B*100).toFixed(1):'0.0')+'pp':f0(Math.abs(u))+'u';
+const benchLbl=()=>CBENCH==='sales'?'Sales':'Category';
+function ghStoreGroups(sts){const cats=ghCats(),g={short:[],over:[],ideal:[]};
+ for(const si of sts){let b=0,n=0;for(const c of cats){const h=D.health[si][c];if(h){b+=h.catBase;n+=h.netIst}}if(!b)continue;const f=n/b;g[f<.9?'short':f>1.1?'over':'ideal'].push([si,f,b-n])}
+ g.short.sort((p,q)=>p[1]-q[1]);g.over.sort((p,q)=>q[1]-p[1]);g.ideal.sort((p,q)=>Math.abs(p[1]-1)-Math.abs(q[1]-1));return g}
+// per attribute value: net deviation (short − over, units) and its class
+function ghVals(ag,d,B){return [...ag.A[d].values()].map(o=>{const net=o.short-o.excess,pp=B?net/B*100:0;return {...o,net,pp,cls:ghCls(pp),no:[...o.st.values()].filter(u=>u<0).length}})}
+function ghCard(ag,d,l,B){const vs=ghVals(ag,d,B),sh=vs.filter(v=>v.cls==='short'),ov=vs.filter(v=>v.cls==='over'),bl=vs.filter(v=>v.cls==='bal'),n=vs.length||1;
+ const su=sum(sh.map(v=>v.net)),ou=-sum(ov.map(v=>v.net)),top=sh.slice().sort((p,q)=>q.net-p.net)[0];
+ return `<button class="ghd${GH.open===d?' on':''}" data-go="${d}" aria-expanded="${GH.open===d}" title="${esc(l)}: ${sh.length} values short (${f0(su)}u) · ${ov.length} over-stocked (${f0(ou)}u) · ${bl.length} balanced (within ±${GH_TOL}pp)${top?'\nBiggest gap: '+top.v:''}">
+  <span>${esc(l)} ${GH.open===d?'▾':'▸'}</span><div class="ghd3"><b class="bad">${ghFmt(su,B)}</b><b class="good">${ghFmt(ou,B)}</b><b class="blu">${bl.length}</b></div>
+  <div class="ghd3l"><em>short</em><em>over</em><em>balanced</em></div>
+  <i class="stk"><i style="width:${100*sh.length/n}%;background:var(--bad)"></i><i style="width:${100*ov.length/n}%;background:var(--good)"></i><i style="width:${100*bl.length/n}%;background:var(--acc)"></i></i></button>`}
+function ghDetail(ag,d,B){const vs=ghVals(ag,d,B).sort((p,q)=>q.net-p.net),mx=Math.max(1,...vs.map(v=>Math.abs(v.net)));
+ return `<div class="ghdet"><div class="bar2" style="justify-content:space-between"><h3 style="margin:0">${esc(ghName(d))}: every value <span class="hint">${vs.length} values · click one for stores, causes and actions</span></h3>
+  <span class="hint"><i class="dot bad"></i>short <i class="dot good"></i>over-stocked <i class="dot blu"></i>balanced (±${GH_TOL}pp)</span></div>
+  <div class="ghrows">${vs.map(v=>{const w=Math.round(48*Math.abs(v.net)/mx);return `<div class="gr${GH.dim===d&&GH.val===v.v?' on':''}" data-gd="${d}" data-gv="${esc(v.v)}" title="${esc(v.v)}: net ${v.net>=0?'short':'over'} ${f0(Math.abs(v.net))} units (${(Math.abs(v.pp)).toFixed(1)}pp of category base). Short at ${v.n} stores (${f0(v.short)}u), over at ${v.no} stores (${f0(v.excess)}u)">
+   <span class="l">${esc(v.v)}</span><span class="dv"><i class="mid"></i><i class="b ${v.cls}" style="${v.net>=0?'left:50%':'right:50%'};width:${Math.max(w,v.net?1:0)}%"></i></span>
+   <span class="n ${v.cls==='short'?'bad':v.cls==='over'?'good':'blu'}">${v.cls==='bal'?'≈ ':v.net>=0?'−':'+'}${ghFmt(v.net,B)}</span><span class="mut s">${v.n}↓ ${v.no}↑</span></div>`}).join('')}</div>
+  <div class="hint" style="margin-top:4px">Bars left of the line = over-stocked vs benchmark, right = short. ↓ stores short of it · ↑ stores over.</div></div>`}
+// sales history: weekly snapshots (D.hist) summed over the stores in scope
+const HM=[['s7','Sales units','Units sold in the 7 days to each snapshot'],['share','Share of brand','Category units ÷ all offline units'],['str','STR','Weekly sell-through: units sold ÷ (sold + stock)'],
+ ['doi','DOI','Days of inventory: stock ÷ (7-day sales ÷ 7)'],['inv','Inventory','Store stock on the snapshot day'],['opt','Options','SKUs with stock on the snapshot day']];
+function ghHistData(sts){const H=D.hist||{wk:[],by:{}},nw=(H.wk||[]).length;if(!nw)return null;const A={s7:[],inv:[],opt:[]};let n=0;
+ for(let g=0;g<3;g++){A.s7[g]=Array(nw).fill(0);A.inv[g]=Array(nw).fill(0);A.opt[g]=Array(nw).fill(0)}
+ for(const si of sts){const a=H.by[String(S[si][0])];if(!a)continue;n++;for(let g=0;g<3;g++)for(let w=0;w<nw;w++){const j=g*nw+w;A.s7[g][w]+=a[j];A.inv[g][w]+=a[3*nw+j];A.opt[g][w]+=a[6*nw+j]}}
+ return {wk:H.wk,A,n}}
+function ghSeries(h,m){const {A}=h,nw=h.wk.length,f={s7:(g,w)=>A.s7[g][w],inv:(g,w)=>A.inv[g][w],opt:(g,w)=>A.opt[g][w],share:(g,w)=>A.s7[2][w]?100*A.s7[g][w]/A.s7[2][w]:0,
+  str:(g,w)=>A.s7[g][w]+A.inv[g][w]?100*A.s7[g][w]/(A.s7[g][w]+A.inv[g][w]):0,doi:(g,w)=>A.s7[g][w]?A.inv[g][w]/(A.s7[g][w]/7):0}[m];
+ const cats=F.cat===''?[0,1]:[+F.cat],gs=m==='share'?cats:[...cats,2];
+ return gs.map(g=>({g,name:['Shirts','T-shirts','Brand (all offline)'][g],col:['#1f5eff','#8b5cf6','#111827'][g],v:Array.from({length:nw},(_,w)=>f(g,w)),right:g===2&&['s7','inv','opt'].includes(m)}))}
+const hmFmt=(m,v)=>m==='share'||m==='str'?f1(v)+'%':m==='doi'?f0(v)+'d':f0(v);
+const wkLbl=d=>{const t=new Date(d+'T00:00:00');return t.getDate()+' '+t.toLocaleString('en',{month:'short'})};
+function ghHist(sts){const h=ghHistData(sts);if(!h||!h.n)return `<div class="card"><h2>Sales history</h2><div class="mut">No weekly sales history in this build.</div></div>`;
+ const m=GH.hm,ser=ghSeries(h,m),vis=ser.filter(s=>!GH.hide.has(s.name)),nw=h.wk.length,W_=900,H_=250,L=58,Rr=62,T=14,Bt=28;
+ const lv=vis.filter(s=>!s.right),rv=vis.filter(s=>s.right),top=a=>{const x=Math.max(1e-9,...a.flatMap(s=>s.v));const p=Math.pow(10,Math.floor(Math.log10(x)));return Math.ceil(x/p)*p};
+ const yl=lv.length?top(lv):1,yr=rv.length?top(rv):1,X=w=>L+(W_-L-Rr)*(nw>1?w/(nw-1):0),Y=(v,r)=>T+(H_-T-Bt)*(1-v/(r?yr:yl));
+ const path=s=>s.v.map((v,w)=>(w?'L':'M')+X(w).toFixed(1)+','+Y(v,s.right).toFixed(1)).join('');
+ const ticks=[0,.25,.5,.75,1];
+ const chg=s=>{const a=s.v.slice(-4),b=s.v.slice(-8,-4),ma=sum(a)/(a.length||1),mb=sum(b)/(b.length||1);return mb?(ma-mb)/mb:0};
+ const svg=`<svg viewBox="0 0 ${W_} ${H_}" class="ghsvg" role="img" aria-label="${esc(HM.find(x=>x[0]===m)[1])} by week">
+  ${ticks.map(t=>`<line x1="${L}" x2="${W_-Rr}" y1="${Y(yl*t,false)}" y2="${Y(yl*t,false)}" class="grid"/><text x="${L-6}" y="${Y(yl*t,false)+4}" text-anchor="end" class="ax">${lv.length?hmFmt(m,yl*t):''}</text>${rv.length?`<text x="${W_-Rr+6}" y="${Y(yr*t,true)+4}" class="ax">${hmFmt(m,yr*t)}</text>`:''}`).join('')}
+  ${h.wk.map((d,w)=>w%4===(nw-1)%4?`<text x="${X(w)}" y="${H_-8}" text-anchor="middle" class="ax">${wkLbl(d)}</text>`:'').join('')}
+  ${vis.map(s=>`<path d="${path(s)}" fill="none" stroke="${s.col}" stroke-width="${s.g===2?2:2.4}" ${s.g===2?'stroke-dasharray="6 4"':''}/>`).join('')}
+  <line id="ghX" x1="0" x2="0" y1="${T}" y2="${H_-Bt}" class="cross" style="display:none"/>${vis.map((s,i)=>`<circle id="ghP${i}" r="3.5" fill="${s.col}" style="display:none"/>`).join('')}
+  <rect id="ghHov" x="${L}" y="${T}" width="${W_-L-Rr}" height="${H_-T-Bt}" fill="transparent"/></svg>`;
+ return `<div class="card" id="ghHistCard"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">Sales history <span class="mut" style="font-weight:400">${h.n} stores · ${nw} weeks to ${wkLbl(h.wk[nw-1])}</span></h2>
+  ${radio('ghhm',HM.map(([k,l,t])=>[k,l,t]),m)}</div>
+  <div class="ghleg">${ser.map(s=>`<button class="lg${GH.hide.has(s.name)?' off':''}" data-gl="${esc(s.name)}" title="Show / hide"><i style="background:${s.col}${s.g===2?';height:2px':''}"></i>${esc(s.name)}${s.right?' <span class="mut">(right axis)</span>':''}
+   <span class="${chg(s)>=0?(m==='doi'||m==='inv'?'warn':'good'):(m==='doi'||m==='inv'?'good':'bad')}" title="Last 4 weeks vs the 4 before">${chg(s)>=0?'+':''}${(chg(s)*100).toFixed(0)}%</span></button>`).join('')}</div>
+  <div class="ghchart">${svg}<div id="ghTip" class="ghtip"></div></div>
+  <div class="hint">${esc(HM.find(x=>x[0]===m)[2])}. Weekly snapshots of OFFLINE_MASTER_DAILY_REPORT_1 for the stores in the filters${GH.clus?' and '+esc(GH.clus):''}. Hover for values, click a legend item to hide it.</div></div>`}
+function ghHistWire(sts){const card=document.getElementById('ghHistCard');if(!card)return;wireRadio(card,'ghhm',v=>{GH.hm=v;ghRender()});
+ card.querySelectorAll('[data-gl]').forEach(b=>b.onclick=()=>{const n=b.dataset.gl;GH.hide.has(n)?GH.hide.delete(n):GH.hide.add(n);ghRender()});
+ const h=ghHistData(sts);if(!h)return;const ser=ghSeries(h,GH.hm).filter(s=>!GH.hide.has(s.name)),nw=h.wk.length,svg=card.querySelector('svg'),hov=card.querySelector('#ghHov'),tip=card.querySelector('#ghTip');if(!hov)return;
+ const L=58,Rr=62,W_=900;
+ const show=w=>{const x=L+(W_-L-Rr)*(nw>1?w/(nw-1):0),ln=card.querySelector('#ghX');ln.setAttribute('x1',x);ln.setAttribute('x2',x);ln.style.display='';
+  ser.forEach((s,i)=>{const c=card.querySelector('#ghP'+i),pth=svg.querySelectorAll('path')[i];if(!c)return;const yy=+(pth.getAttribute('d').split(/[ML]/)[w+1]||'0,0').split(',')[1];c.setAttribute('cx',x);c.setAttribute('cy',yy);c.style.display=''});
+  tip.innerHTML=`<b>Week to ${wkLbl(h.wk[w])}</b>${ser.map(s=>`<div><i style="background:${s.col}"></i>${esc(s.name)} <b>${hmFmt(GH.hm,s.v[w])}</b></div>`).join('')}`;tip.style.display='block';
+  tip.style.left=Math.min(78,Math.max(2,100*x/W_))+'%'};
+ hov.onmousemove=e=>{const r=svg.getBoundingClientRect(),px=r.width?(e.clientX-r.left)*W_/r.width:L;show(Math.max(0,Math.min(nw-1,Math.round((px-L)/((W_-L-Rr)/Math.max(1,nw-1))))))};
+ hov.onmouseleave=()=>{tip.style.display='none';card.querySelector('#ghX').style.display='none';ser.forEach((s,i)=>{const c=card.querySelector('#ghP'+i);if(c)c.style.display='none'})};
+ card.ghShow=show}
 function ghRender(){ghSeg();const out=document.getElementById('ghOut'),card=document.getElementById('hStoresCard'),det=document.getElementById('storeDetail');if(!out)return;
  const on=GH.view!=='stores';card.style.display=on?'none':'';if(GH.ov==null)det.style.display=on?'none':'';ghCrumb();
  if(!on){out.innerHTML='';try{if(location.hash.startsWith('#gh/'))history.replaceState(null,'','#')}catch(e){}return}
- const all=storesFiltered(),sts=ghScope(),ag=ghAgg(sts),T=ag.T,cats=ghCats().map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts').join(' + ');
- const dimTot=GH_DIMS.map(([d,l])=>{const vs=[...ag.A[d].values()];return {d,l,short:sum(vs.map(o=>o.short)),excess:sum(vs.map(o=>o.excess))}});
- let h=`<div class="card"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">${GH.view==='global'?'Global offline health':'Cluster health'}${GH.clus?' · '+esc(GH.clus):''} <span class="mut" style="font-weight:400">${cats} · ${sts.length} stores${GH.clus?' of '+all.length:''} in the filters</span></h2></div>
-  <div class="kpi"><div title="Sum of store base stock (all categories)"><b>${f0(T.base)}</b><span>base stock</span></div><div title="Category base (base stock × category mix) of ${cats}"><b>${f0(T.catBase)}</b><span>category base</span></div>
-   <div title="Net stock after JIT + IST (STORE_CATEGORY_DELTA)"><b>${f0(T.net)}</b><span>net stock after IST</span></div><div><b class="${T.catBase&&T.net/T.catBase<.85?'warn':''}">${T.catBase?pc(T.net/T.catBase):'–'}</b><span>fill after IST</span></div>
-   <div title="Category base − net stock, stores short only"><b class="bad">${f0(T.short)}</b><span>category delta (units short)</span></div><div><b>${T.stores} / ${T.n}</b><span>stores short</span></div></div>
-  <h3 title="Attribute delta in units: sum over stores of (benchmark share − stock share) × category base. Benchmark = ${MBENCH==='ideal'?'ideal mix':'weighted sales share'} for meta, the store's sales share for the rest">Which attributes are short (units, all stores combined)</h3>
-  <div class="ghdims">${dimTot.map(x=>`<button class="ghd${x.d===GH.dim?' on':''}" data-gd="${x.d}" title="${esc(x.l)}: ${f0(x.short)} units short · ${f0(x.excess)} units over benchmark"><span>${esc(x.l)}</span><b>${f0(x.short)}</b><i style="width:${Math.round(100*x.short/Math.max(1,...dimTot.map(y=>y.short)))}%"></i></button>`).join('')}</div>`;
- if(GH.view==='global'){
-  h+=`<div class="ghheat">${GH_DIMS.map(([d,l])=>{const vs=[...ag.A[d].values()].filter(o=>o.short>=1).sort((p,q)=>q.short-p.short),mx=vs.length?vs[0].short:1;
-    return `<span class="ghl${d===GH.dim?' on':''}">${esc(l)}</span><div class="ghchips">${vs.slice(0,12).map(o=>`<button class="ghc${d===GH.dim&&o.v===GH.val?' on':''}" style="${ghHeat(o.short,mx)}" data-gd="${d}" data-gv="${esc(o.v)}" title="${esc(o.v)}: ${f0(o.short)} units short at ${o.n} stores · ${f0(o.excess)} over benchmark elsewhere. Click for stores, causes and actions">${esc(o.v)}<b>${f0(o.short)}</b></button>`).join('')||'<span class="mut">no gap</span>'}${vs.length>12?`<span class="mut">+${vs.length-12} more</span>`:''}</div>`}).join('')}</div>
-   <div class="hint" style="margin-top:6px">Darker = bigger gap. Click a value to see the stores driving it, the cause (WH shortage or stock not yet allocated) and the action.</div>`}
- else{const vs=[...ag.A[GH.dim].values()].filter(o=>o.short>=1).sort((p,q)=>q.short-p.short).slice(0,10),cl=[...new Set(sts.map(si=>S[si][6]))].sort();
-  const cell=(c,v)=>{const o=ag.A[GH.dim].get(v);if(!o)return 0;let u=0;for(const [si,x] of o.st)if(x>0&&S[si][6]===c)u+=x;return u};
-  const M=cl.map(c=>vs.map(o=>cell(c,o.v))),mx=Math.max(1,...M.flat()),tot=M.map(r=>sum(r));
-  h+=`<div class="scroll"><table class="ghtbl"><thead><tr><th>Cluster</th><th class="n">Stores</th><th class="n" title="Category base − net stock after IST, stores short only">Cat delta</th>${vs.map(o=>`<th class="n" title="${esc(o.v)}: ${f0(o.short)} units short network-wide">${esc(o.v)}</th>`).join('')}</tr></thead><tbody>${
-   cl.map((c,ci)=>{const ss=sts.filter(si=>S[si][6]===c),cd=sum(ss.map(si=>sum(ghCats().map(k=>{const hh=D.health[si][k];return hh?Math.max(0,hh.catBase-hh.netIst):0}))));
-    return `<tr><td><a href="#" data-gcl="${esc(c)}" title="Drill into ${esc(c)}">${esc(c)}</a></td><td class="n">${ss.length}</td><td class="n" data-v="${cd}">${f0(cd)}</td>${vs.map((o,vi)=>{const u=M[ci][vi];return `<td class="n ghcell" data-v="${u}" style="${u>0?ghHeat(u,mx):''}" data-gcl="${esc(c)}" data-gv="${esc(o.v)}" title="${esc(c)} · ${esc(o.v)}: ${f0(u)} units short">${u?f0(u):''}</td>`}).join('')}</tr>`}).join('')}</tbody></table></div>
-   <div class="hint" style="margin-top:6px">${ghName(GH.dim)} delta per cluster (pick another attribute above). Click a cell to drill into that cluster and value, or a cluster name to see all its attributes.</div>`}
+ const all=storesFiltered(),sts=ghScope(),ag=ghAgg(sts),T=ag.T,B=T.B,cats=ghCats().map(c=>CATS[c]==='SHIRTS'?'Shirts':'T-shirts').join(' + '),SG=ghStoreGroups(sts),bl=benchLbl();
+ const over=sum(sts.map(si=>sum(ghCats().map(c=>{const h=D.health[si][c];return h?Math.max(0,h.netIst-h.catBase):0}))));
+ const dl=u=>GH.unit==='pp'?(T.catBase?(100*u/T.catBase).toFixed(1)+'pp':'–'):f0(u);
+ const sgTile=(k,l,cls,tip)=>`<div class="click${GH.sg===k?' on':''}" data-gsg="${k}" title="${esc(tip)}. Click to list them"><b class="${cls}">${SG[k].length}</b><span>${l}</span></div>`;
+ let h=`<div class="card"><div class="bar2" style="justify-content:space-between;align-items:flex-start"><h2 style="margin:0">${GH.view==='global'?'Global offline health':'Cluster health'}${GH.clus?' · '+esc(GH.clus):''}
+   <span class="mut" style="font-weight:400">${cats} · ${sts.length} stores${GH.clus?' of '+all.length:''} in the filters</span></h2>
+   <div class="bar2"><span class="mut" style="font-size:12px">Category mix</span>${radio('ghb',[['sales','Sales mix','Base = base stock × the store\'s weighted sales share of the category (50% L30, 30% L15, 20% L7). Same as the Stores view'],['ideal','Ideal mix','Base = base stock × GS_SHEET3 ideal category mix']],CBENCH)}
+    <span class="mut" style="font-size:12px">Delta in</span>${radio('ghu',[['u','Units','Delta in units'],['pp','pp','Delta in percentage points of the category base']],GH.unit)}</div></div>
+  <div class="kpi"><div title="Sum of store base stock (all categories)"><b>${f0(T.base)}</b><span>base stock</span></div>
+   <div title="${bl==='Sales'?'Base stock × weighted sales % of the category':'Base stock × ideal category mix (GS_SHEET3)'}"><b>${f0(T.catBase)}</b><span>${bl==='Sales'?'sales base':'category base'}</span></div>
+   <div title="Inventory + JIT − 7-day ROS × lead time − outward, also net of IST in / out (STORE_CATEGORY_DELTA)"><b>${f0(T.net)}</b><span>net stock after JIT</span></div>
+   <div title="Net stock after JIT (incl. IST) ÷ ${bl==='Sales'?'sales base':'category base'}"><b class="${T.catBase&&T.net/T.catBase<.9?'bad':T.catBase&&T.net/T.catBase>1.1?'good':'blu'}">${T.catBase?pc(T.net/T.catBase):'–'}</b><span>${bl==='Sales'?'sales demand fill':'category fill after JIT'}</span></div>
+   <div title="${bl} base − net stock after JIT, stores short only. Over-stocked stores hold ${f0(over)} units above it"><b class="bad">${dl(T.short)}</b><span>${bl.toLowerCase()} delta (short)</span></div>
+   ${sgTile('short','short stores','bad','Fill after JIT below 90% of the '+bl.toLowerCase()+' base')}${sgTile('over','over-stocked stores','good','Fill after JIT above 110%')}${sgTile('ideal','ideal stores','blu','Fill after JIT within 90–110%: perfect or little deviation')}</div>
+  ${GH.sg?`<div class="ghsg"><div class="bar2" style="justify-content:space-between"><b>${{short:'Short',over:'Over-stocked',ideal:'Ideal'}[GH.sg]} stores (${SG[GH.sg].length})</b><a href="#" data-gsg="${GH.sg}">close</a></div>
+   <div class="ghsgl">${SG[GH.sg].map(([si,f,d])=>`<div class="hb" data-gs="${si}" title="${esc(S[si][1])}: fill ${pc(f)} · ${d>0?f0(d)+' short':f0(-d)+' over'}"><span class="l">${esc(S[si][1])} <span class="mut">${esc(S[si][6])}</span></span><span class="tr"><i style="width:${Math.min(100,Math.round(f*70))}%;background:${GH.sg==='short'?'var(--bad)':GH.sg==='over'?'var(--good)':'var(--acc)'}"></i></span><span class="n">${pc(f)}</span></div>`).join('')||'<span class="mut">none</span>'}</div></div>`:''}</div>`;
+ h+=`<div class="card"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">Attributes</h2><span class="hint">Benchmark: ${MBENCH==='ideal'?'ideal mix':'weighted sales share'} for meta, the store's sales share for the rest · click a card to open / close it</span></div>
+  <div class="ghdims">${GH_DIMS.map(([d,l])=>ghCard(ag,d,l,B)).join('')}</div>${GH.open?ghDetail(ag,GH.open,B):''}`;
+ if(GH.view==='cluster'&&GH.open){const d=GH.open,vs=ghVals(ag,d,B).filter(v=>v.cls!=='bal').sort((p,q)=>Math.abs(q.net)-Math.abs(p.net)).slice(0,10),cl=[...new Set(sts.map(si=>S[si][6]))].sort();
+  const cB=c=>sum(sts.filter(si=>S[si][6]===c).map(si=>sum(ghCats().map(k=>(D.health[si][k]||{}).base||0))));
+  const cell=(c,v)=>{const o=ag.A[d].get(v);let u=0;if(o)for(const [si,x] of o.st)if(S[si][6]===c)u+=x;return u};
+  h+=`<h3 style="margin-top:12px">${esc(ghName(d))} by cluster</h3><div class="scroll"><table class="ghtbl"><thead><tr><th>Cluster</th><th class="n">Stores</th>${vs.map(o=>`<th class="n" title="${esc(o.v)}">${esc(o.v)}</th>`).join('')}</tr></thead><tbody>${
+   cl.map(c=>{const b=cB(c);return `<tr><td><a href="#" data-gcl="${esc(c)}">${esc(c)}</a></td><td class="n">${sts.filter(si=>S[si][6]===c).length}</td>${vs.map(o=>{const u=cell(c,o.v),pp=b?100*u/b:0,k=ghCls(pp),a=Math.min(1,Math.abs(pp)/6);
+    return `<td class="n ghcell" data-v="${u}" data-gcl="${esc(c)}" data-gv="${esc(o.v)}" style="background:${k==='short'?`rgba(194,52,43,${(.08+.5*a).toFixed(2)})`:k==='over'?`rgba(20,128,74,${(.08+.5*a).toFixed(2)})`:'rgba(31,94,255,.08)'}" title="${esc(c)} · ${esc(o.v)}: ${u>=0?'short':'over'} ${f0(Math.abs(u))}u (${Math.abs(pp).toFixed(1)}pp)">${u?(u>0?'−':'+')+ghFmt(u,b):''}</td>`}).join('')}</tr>`}).join('')}</tbody></table></div>
+   <div class="hint" style="margin-top:4px">Red = short, green = over-stocked, blue = balanced. Click a cell to drill into that cluster and value.</div>`}
  h+='</div>';
  if(GH.val){const o=ag.A[GH.dim].get(GH.val);
-  if(!o)h+=`<div class="card"><div class="mut">No ${esc(ghName(GH.dim))} gap for ${esc(GH.val)} in this scope.</div></div>`;
-  else{const st=[...o.st].filter(([si,u])=>u>0&&sts.includes(si)).sort((p,q)=>q[1]-p[1]),tot=sum(st.map(x=>x[1]))||1,mx=st.length?st[0][1]:1;
-   const byC=new Map();st.forEach(([si,u])=>byC.set(S[si][6],(byC.get(S[si][6])||0)+u));const cs=[...byC].sort((p,q)=>q[1]-p[1]),cmx=cs.length?cs[0][1]:1;
-   const causes=ghCauses(GH.dim,GH.val,o,sts),sup=ghSupply(GH.dim).get(GH.val);
+  if(!o)h+=`<div class="card" id="ghDrill"><div class="mut">No ${esc(ghName(GH.dim))} gap for ${esc(GH.val)} in this scope.</div></div>`;
+  else{const st=[...o.st].filter(([si,u])=>u>0&&sts.includes(si)).sort((p,q)=>q[1]-p[1]),os=[...o.st].filter(([si,u])=>u<0&&sts.includes(si)).sort((p,q)=>p[1]-q[1]),tot=sum(st.map(x=>x[1]))||1,mx=st.length?st[0][1]:1,omx=os.length?-os[0][1]:1;
+   const causes=ghCauses(GH.dim,GH.val,o,sts),sup=ghSupply(GH.dim).get(GH.val),sty=GH.sv==='styles';
+   const row=(si,u,m,col)=>`<div class="hb" data-gs="${si}" title="${esc(S[si][1])} · ${esc(S[si][6])} · ${S[si][5]}: ${u>0?f0(u)+' units short ('+pc(u/tot)+' of this gap)':f0(-u)+' units over benchmark'}"><span class="l">${esc(S[si][1])} <span class="mut">${esc(S[si][6])}</span></span><span class="tr"><i style="width:${Math.round(100*Math.abs(u)/m)}%;background:${col}"></i></span><span class="n">${f0(Math.abs(u))}${u>0?' · '+pc(u/tot):''}</span></div>`;
    h+=`<div class="card" id="ghDrill"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">${esc(ghName(GH.dim))}: ${esc(GH.val)}${GH.clus?' <span class="mut" style="font-weight:400">in '+esc(GH.clus)+'</span>':''}</h2><button class="b" data-gc2="close">Close</button></div>
-    <div class="kpi"><div><b class="bad">${f0(o.short)}</b><span>units short</span></div><div><b>${st.length}</b><span>stores short</span></div><div><b>${f0(o.excess)}</b><span>units over benchmark (other stores)</span></div>
-     <div title="Share of all ${esc(ghName(GH.dim))} shortage in this scope"><b>${pc(o.short/Math.max(1,sum([...ag.A[GH.dim].values()].map(x=>x.short))))}</b><span>of the ${esc(ghName(GH.dim))} gap</span></div></div>
-    <div class="ghgrid"><div><h3>Stores driving the gap <span class="hint">click to open the store</span></h3>${st.slice(0,15).map(([si,u])=>`<div class="hb" data-gs="${si}" title="${esc(S[si][1])} · ${esc(S[si][6])} · ${S[si][5]}: ${f0(u)} units short (${pc(u/tot)} of this gap)"><span class="l">${esc(S[si][1])} <span class="mut">${esc(S[si][6])}</span></span><span class="tr"><i style="width:${Math.round(100*u/mx)}%"></i></span><span class="n">${f0(u)} · ${pc(u/tot)}</span></div>`).join('')}${st.length>15?`<div class="hint">+${st.length-15} more stores</div>`:''}</div>
-     <div><h3>By cluster</h3>${cs.slice(0,10).map(([c,u])=>`<div class="hb" data-gcl="${esc(c)}" data-gv="${esc(GH.val)}" title="Drill into ${esc(c)}"><span class="l">${esc(c)}</span><span class="tr"><i style="width:${Math.round(100*u/cmx)}%;background:var(--warn)"></i></span><span class="n">${f0(u)}</span></div>`).join('')}
-      ${sup?`<h3 style="margin-top:12px" title="Free units per size after saved-allocation holds: fresh pool / total WH">WH stock of ${esc(GH.val)} by size (fresh / total free)</h3><table class="mini2"><thead><tr><th>WH</th>${SZ6.map(i=>`<th class="n">${SZ[i]}</th>`).join('')}<th class="n">Packs</th></tr></thead><tbody>${[0,1].map(z=>`<tr><td>${ZN(z)}</td>${SZ6.map(i=>{const f=Math.round(sup.fresh[z][i]),a=Math.round(sup.all[z][i]);return `<td class="n ${!f&&!a?'bad':''}">${f0(f)} / ${f0(a)}</td>`}).join('')}<td class="n">${f0(sup.fpk[z])} / ${f0(sup.apk[z])}</td></tr>`).join('')}</tbody></table>`:''}</div></div>
-    <h3 style="margin-top:12px">Why: cause diagnosis</h3>${causes.map(c=>`<div class="cause ${c.cls}">${c.t}</div>`).join('')||'<div class="mut">No store in a mapped zone is short.</div>'}
-    <div class="bar2" style="margin-top:8px">${causes.some(c=>c.kind==='stock')?`<button class="b p" data-ga="alloc" data-gd="${GH.dim}" data-gv="${esc(GH.val)}">Allocate ${esc(GH.val)} in the Allocation Engine</button>`:''}${causes.some(c=>c.kind==='broken')?`<button class="b" data-ga="edge" data-gd="${GH.dim}" data-gv="${esc(GH.val)}">Turn on Edge sizes optional &amp; allocate</button>`:''}</div></div>`}}
- if(GH.view==='global'&&!GH.clus){const acts=ghActions(ag,sts);
-  h+=`<div class="card"><h2>Action items (global)</h2><div class="hint">Ranked by units. Allocate = stock is in the WH but not sent yet; Re-order = the WH is short; Unlock = styles held back by missing XS / XXL; Rebalance = over-stocked values.</div>
-   ${acts.map(a=>`<div class="act"><span><span class="pri ${a.cls}">${a.p}</span> ${a.t}</span><span class="bar2">${a.act?`<button class="b sm" data-ga="${a.act}" data-gd="${a.d}" data-gv="${esc(a.v)}">${a.act==='alloc'?'Allocate':a.act==='edge'?'Unlock & allocate':'Open Nudges'}</button>`:''}<button class="b sm" data-gd="${a.d}" data-gv="${esc(a.v)}">Details</button></span></div>`).join('')||'<div class="mut">No gap big enough for an action.</div>'}</div>`}
- out.innerHTML=h;ghWire(out);ghHash()}
+    <div class="kpi"><div><b class="bad">${f0(o.short)}</b><span>units short · ${st.length} stores</span></div><div><b class="good">${f0(o.excess)}</b><span>units over · ${os.length} stores</span></div>
+     <div title="Short − over across the stores in scope"><b class="${ghCls(B?(o.short-o.excess)/B*100:0)==='short'?'bad':ghCls(B?(o.short-o.excess)/B*100:0)==='over'?'good':'blu'}">${(o.short-o.excess>=0?'−':'+')+ghFmt(o.short-o.excess,B)}</b><span>net vs benchmark</span></div></div>
+    <div class="ghgrid"><div><h3>Stores driving the gap <span class="hint">click to open the store</span></h3>${st.slice(0,12).map(([si,u])=>row(si,u,mx,'var(--bad)')).join('')||'<span class="mut">none</span>'}${st.length>12?`<div class="hint">+${st.length-12} more stores</div>`:''}
+      <h3 style="margin-top:10px">Over-stocked stores</h3>${os.slice(0,8).map(([si,u])=>row(si,u,omx,'var(--good)')).join('')||'<span class="mut">none</span>'}${os.length>8?`<div class="hint">+${os.length-8} more</div>`:''}</div>
+     <div>${sup?`<div class="bar2" style="justify-content:space-between"><h3 style="margin:0" title="Free after saved-allocation holds: fresh pool / total WH">WH stock by size (fresh / total free)</h3>${radio('ghsv',[['units','Units','Free units per size'],['styles','Styles','Number of SKUs (styles) with the size free']],GH.sv)}</div>
+      <table class="mini2" style="margin-top:6px"><thead><tr><th>WH</th>${SZ6.map(i=>`<th class="n">${SZ[i]}</th>`).join('')}<th class="n">${sty?'SKUs':'Packs'}</th></tr></thead><tbody>${[0,1].map(z=>`<tr><td>${ZN(z)}</td>${SZ6.map(i=>{const f=sty?sup.fsty[z][i]:Math.round(sup.fresh[z][i]),a=sty?sup.asty[z][i]:Math.round(sup.all[z][i]);return `<td class="n ${!f&&!a?'bad':''}" title="${ZN(z)} · ${SZ[i]}: fresh pool ${f0(f)} · total free ${f0(a)} ${sty?'styles':'units'}">${f0(f)} / ${f0(a)}</td>`}).join('')}<td class="n">${sty?f0(sup.skus[z].size):f0(sup.fpk[z])+' / '+f0(sup.apk[z])}</td></tr>`).join('')}</tbody></table>`:'<div class="mut">No WH stock of this value.</div>'}
+      <h3 style="margin-top:12px">Why: cause diagnosis</h3>${causes.map(c=>`<div class="cause ${c.cls}">${c.t}</div>`).join('')||'<div class="mut">No store in a mapped zone is short.</div>'}
+      <div class="bar2" style="margin-top:8px">${causes.some(c=>c.kind==='stock')&&GH.dim!=='size'?`<button class="b p" data-ga="alloc" data-gd="${GH.dim}" data-gv="${esc(GH.val)}" title="Allocation Engine, focused: only stores short of it, each up to its gap">Allocate to short stores</button>`:''}${causes.some(c=>c.kind==='broken')&&GH.dim!=='size'?`<button class="b" data-ga="edge" data-gd="${GH.dim}" data-gv="${esc(GH.val)}">Unlock (edge sizes optional) &amp; allocate</button>`:''}</div></div></div></div>`}}
+ h+=ghHist(sts);
+ if(GH.view==='global'&&!GH.clus){const acts=ghActions(ag,sts),shown=GH.actAll?acts:acts.slice(0,5);
+  h+=`<div class="card"><div class="bar2" style="justify-content:space-between"><h2 style="margin:0">Action items</h2><span class="hint">Allocate = stock in the WH not sent yet · Re-order = WH short · Unlock = held back by missing XS / XXL · Rebalance = over-stocked</span></div>
+   ${shown.map(a=>`<div class="act"><span><span class="pri ${a.cls}">${a.p}</span> ${a.t}</span><span class="bar2">${a.act&&!(a.act!=='nudge'&&a.d==='size')?`<button class="b sm" data-ga="${a.act}" data-gd="${a.d}" data-gv="${esc(a.v)}">${a.act==='alloc'?'Allocate':a.act==='edge'?'Unlock & allocate':'Open Nudges'}</button>`:''}<button class="b sm" data-gd="${a.d}" data-gv="${esc(a.v)}">Details</button></span></div>`).join('')||'<div class="mut">No gap big enough for an action.</div>'}
+   ${acts.length>5?`<a href="#" id="ghActAll">${GH.actAll?'show top 5':'show all '+acts.length}</a>`:''}</div>`}
+ out.innerHTML=h;ghWire(out);ghHistWire(sts);ghHash()}
 function ghWire(el){
- el.querySelectorAll('[data-gd]:not([data-ga])').forEach(b=>b.onclick=()=>{GH.dim=b.dataset.gd;GH.val=b.dataset.gv||null;ghRender();
+ wireRadio(el,'ghb',v=>{CBENCH=v;MBENCH=v;applyCatMix();refresh2();if(CUR!==null)renderPlacement()});
+ wireRadio(el,'ghu',v=>{GH.unit=v;ghRender()});wireRadio(el,'ghsv',v=>{GH.sv=v;ghRender()});
+ el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const d=b.dataset.go;GH.open=GH.open===d?null:d;if(GH.open)GH.dim=d;ghRender()});
+ el.querySelectorAll('[data-gsg]').forEach(b=>b.onclick=e=>{e.preventDefault();GH.sg=GH.sg===b.dataset.gsg?null:b.dataset.gsg;ghRender()});
+ el.querySelectorAll('[data-gd]:not([data-ga])').forEach(b=>b.onclick=()=>{GH.dim=b.dataset.gd;GH.val=b.dataset.gv||null;if(GH.val)GH.open=GH.dim;ghRender();
   if(GH.val){const c=document.getElementById('ghDrill');if(c&&c.scrollIntoView)c.scrollIntoView({behavior:'smooth',block:'start'})}});
  el.querySelectorAll('[data-gcl]').forEach(b=>b.onclick=e=>{e.preventDefault();GH.clus=b.dataset.gcl;GH.val=b.dataset.gv||null;ghRender()});
  el.querySelectorAll('[data-gs]').forEach(b=>b.onclick=()=>ghOpenStore(+b.dataset.gs));
  el.querySelectorAll('[data-gc2]').forEach(b=>b.onclick=()=>{GH.val=null;ghRender()});
+ const aa=el.querySelector('#ghActAll');if(aa)aa.onclick=e=>{e.preventDefault();GH.actAll=!GH.actAll;ghRender()};
  el.querySelectorAll('[data-ga]').forEach(b=>b.onclick=()=>ghAct(b.dataset.ga,b.dataset.gd,b.dataset.gv))}
-// actions: jump to the right tab with the filters set
+// actions: Allocation Engine focused on the value (only short stores, each up to its gap), with the SKU filter set
 function ghAct(a,d,v){if(a==='nudge'){tabGo('nudge');return}
  if(a==='edge'){const e=document.getElementById('aEdge');if(e)e.checked=true;PEDGE=true}
- if(F.cat!==''){R.cat=F.cat}
- RF.sets={};RF.sku='';const rd=RFDEF.find(x=>x[0]===d);
- if(rd){RF.sets[d]=new Set([v])}else{const cats=ghCats(),ks=[];for(let k=0;k<K.length;k++)if(cats.includes(K[k][1])&&(d==='size'||skuVal(k,d)===v)&&POOL[k]&&sum(POOL[k][2])+sum(POOL[k][3])>0)ks.push(k);
-  ks.sort((p,q)=>sum(POOL[q][2])+sum(POOL[q][3])-sum(POOL[p][2])-sum(POOL[p][3]));if(d!=='size')RF.sku=ks.slice(0,60).map(k=>K[k][0]).join(' ')}
+ if(F.cat!=='')R.cat=F.cat;RF.sets={};RF.sku='';if(RFDEF.find(x=>x[0]===d))RF.sets[d]=new Set([v]);
+ R.focus=d==='size'?null:{dim:d,val:v};
  if(GH.clus){R.scope='cluster';R.clusters=new Set([GH.clus])}else R.scope='filtered';
- tabGo('alloc');runUI();renderRF();toast(`Allocation Engine set up for ${ghName(d)} = ${v}${a==='edge'?' with Edge sizes optional':''}${GH.clus?' in '+GH.clus:''}. Review and click Run fresh allocation.`)}
+ tabGo('alloc');runUI();renderRF();toast(`Allocation Engine focused on ${ghName(d)} = ${v}${a==='edge'?' with Edge sizes optional':''}${GH.clus?' in '+GH.clus:''}: only stores short of it, each up to its gap. Review and click Run fresh allocation.`)}
 // store detail as a slide-over on top of the global / cluster view (the view underneath stays as it is)
 function ghEnsureOv(){if(document.getElementById('ghOv'))return;document.body.insertAdjacentHTML('beforeend',`<div id="ghOvBg"></div><aside id="ghOv" aria-label="Store health"><div class="bar2 ghovh"><div class="crumb" id="ghOvCrumb"></div><span class="bar2"><button class="b" id="ghOvBack">← Back</button><button class="b" id="ghOvX" title="Close (Esc)">×</button></span></div><div id="ghOvBody"></div></aside>`);
  document.getElementById('ghOvBg').onclick=()=>ghCloseStore();document.getElementById('ghOvBack').onclick=()=>ghCloseStore();document.getElementById('ghOvX').onclick=()=>ghCloseStore();
@@ -1504,6 +1605,8 @@ function runUI(){
   :R.scope==='cluster'?`<input id="rClus" list="rClusList" placeholder="type to search a cluster, Enter to add" style="width:100%"><datalist id="rClusList">${uniq(6).filter(x=>!R.clusters.has(x)).map(x=>`<option value="${esc(x)}">${S.filter(s=>s[6]===x).length} stores</option>`).join('')}</datalist>
    <div class="basket" style="margin-top:6px">${[...R.clusters].map(x=>`<span class="item">${esc(x)}<button title="Remove" data-rc="${esc(x)}">×</button></span>`).join('')||'<span class="hint">no cluster chosen yet</span>'}</div>`
   :`<span class="hint">${storesFiltered().length} stores from the Store Health tab filters</span>`;
+ if(R.focus)document.getElementById('rScopeSel').insertAdjacentHTML('beforeend',`<div class="basket" style="margin-top:6px"><span class="item" title="From Store Health: only stores short in this attribute value, each up to its gap">Focus: ${esc(ghName(R.focus.dim))} = ${esc(R.focus.val)}<button title="Remove focus" id="rFocusX">×</button></span></div>`);
+ {const fx=document.getElementById('rFocusX');if(fx)fx.onclick=()=>{R.focus=null;runUI()}}
  document.getElementById('rUnits').innerHTML=radio('runits',[['auto','Auto ('+Math.round(D.fresh.fill_budget*100)+'% budget)','Units = '+Math.round(D.fresh.fill_budget*100)+'% × base stock − net stock after JIT + IST; stores at or above it get nothing'],['manual','Manual','Set your own units, styles or fill-rate target per store']],R.units);
  document.getElementById('rUnitsSel').innerHTML=R.units==='manual'?`<select id="rMk" title="Give one of these per store">
    <option value="units" ${R.mkind==='units'?'selected':''}>Units per store</option><option value="options" ${R.mkind==='options'?'selected':''}>Options (styles) per store</option><option value="fill" ${R.mkind==='fill'?'selected':''}>Fill-rate target %</option></select>
@@ -1529,7 +1632,7 @@ function renderPlan(){const el=document.getElementById('rPlan');if(!el)return;co
  if(!sts.length){el.innerHTML='';return}
  const edited=[...PLAN.values()].some(p=>(p.u!==''&&p.u!=null)||p.d>0||p.r)||!!PRIO,unitsCol=perStore(),prio=R.order==='prio';
  const head=`<div class="bar2" style="justify-content:space-between"><a href="#" id="rPlanTog" title="Per-store units, depth and priority"><b>Store plan</b> ${R.planOpen?'▾':'▸'}</a>
-  <span class="hint">${sts.length} stores${edited?' · edited':''}${edited&&R.planOpen?' · <a href="#" id="rPlanReset">reset</a>':''}</span></div>`;
+  <span class="hint">${R.planOpen?`<label title="Only allocates pivotal sizes when XS / XXL are not on hand: the missing edge size is left out (never substituted) and flagged. Same setting as step 4. A 0 in a store's ratio means the size is not needed"><input type="checkbox" id="rPlanEdge" ${document.getElementById('aEdge')&&document.getElementById('aEdge').checked?'checked':''}> Edge sizes optional · only allocates pivotal sizes</label> · `:''}${sts.length} stores${edited?' · edited':''}${edited&&R.planOpen?' · <a href="#" id="rPlanReset">reset</a>':''}</span></div>`;
  if(!R.planOpen){el.innerHTML=`<div class="fbox" style="padding:6px 10px">${head}</div>`;wirePlan(el);return}
  const ord=prioOrder(sts),lab=R.mkind==='options'?'Styles':'Units',dflt=R.units==='manual'?R.max:'';
  el.innerHTML=`<div class="fbox" style="padding:8px 10px">${head}
@@ -1544,7 +1647,8 @@ function renderPlan(){const el=document.getElementById('rPlan');if(!el)return;co
    <td><input class="pr${p.r?' ed':''}" value="${p.r?p.r.join(':'):''}" placeholder="${curveOf(p.d>0?p.d:dd).join(':')}" style="width:104px" title="XS:S:M:L:XL:XXL. A 0 means the size is not needed: only sizes with a ratio are allocated"></td>
    ${prio?`<td><button class="b sm up" title="Move up">↑</button><button class="b sm dn" title="Move down">↓</button></td>`:''}</tr>`}).join('')}</tbody></table></div></div>`;
  wirePlan(el)}
-function wirePlan(el){const t=el.querySelector('#rPlanTog');if(t)t.onclick=e=>{e.preventDefault();R.planOpen=!R.planOpen;renderPlan()};
+function wirePlan(el){const pe=el.querySelector('#rPlanEdge');if(pe)pe.onchange=()=>{document.getElementById('aEdge').checked=pe.checked};
+ const t=el.querySelector('#rPlanTog');if(t)t.onclick=e=>{e.preventDefault();R.planOpen=!R.planOpen;renderPlan()};
  const rs=el.querySelector('#rPlanReset');if(rs)rs.onclick=e=>{e.preventDefault();PLAN.clear();PRIO=null;renderPlan();runPreview()};
  const sts=scopeStores(),move=(si,to)=>{const o=prioOrder(sts).filter(x=>x!==si);o.splice(Math.max(0,Math.min(to,o.length)),0,si);PRIO=o;renderPlan()};
  el.querySelectorAll('tr[data-si]').forEach(tr=>{const si=+tr.dataset.si,upd=(k,v)=>{const p=PLAN.get(si)||{};p[k]=v;PLAN.set(si,p);runPreview()};
@@ -1664,7 +1768,7 @@ let LAST=[],LASTPER=[],RAN=false,LASTSUM=null;
 document.getElementById('aRun').onclick=()=>{
  const t0=performance.now(),sts=scopeStores(),{m,per}=budgets(sts),exh=false,
   use=exh?sts:per.filter(x=>sum(x[1].cats)>0).map(x=>x[0]),ks=poolSkus();
- const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf,looseOf,edgeOpt:document.getElementById('aEdge').checked},weights(),{fresh:true,newFirst:true,budget:m,spill:R.share==='all'&&R.cat==='both'?[0,1]:null,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol}):[];
+ const out=use.length?allocate(ks,use,'fresh',{...cfgNow(),setsOf,looseOf,edgeOpt:document.getElementById('aEdge').checked},weights(),{fresh:true,newFirst:true,budget:m,spill:R.share==='all'&&R.cat==='both'?[0,1]:null,order:R.order,rank:R.order==='prio'?new Map(prioOrder(use).map((si,i)=>[si,i])):null,exhaust:exh,zone:RF.wh==='all'?null:RF.wh==='north'?0:1,ftype:RF.ftype==='all'?null:RF.ftype,maxColours:RF.maxCol==='all'?Infinity:+RF.maxCol,focus:R.focus||null}):[];
  if(out.length){const ag=k=>{const d=daysSince(K[k][29]);return d<0?1e4:d};out.sort((p,q)=>ag(p.k)-ag(q.k))}   // newest WH inward first
  LAST=out;LASTPER=per;RAN=true;renderAlloc(out,ks,sts,per,performance.now()-t0);document.getElementById('aCsv').disabled=!out.length;document.getElementById('aSo').disabled=!out.length;document.getElementById('aSave').disabled=!out.length;
 };
@@ -1747,7 +1851,7 @@ function renderAlloc(out,ks,sts,per,ms){
  ${lowMin?`<div class="warn" style="margin-top:4px">${lowMin} store(s) ended below the minimum (not enough fresh SKUs / WH stock that fit) — see the budget table.</div>`:''}
  ${nd?`<div class="warn" style="margin-top:4px">${nd} store(s) held back: the store has fresh room, but ${runCats()} ${R.cat==='both'?'are':'is'} already at or above category base (use "Force allocate" above to include them).</div>`:''}
  ${nb?`<div class="warn" style="margin-top:4px">${nb} store(s) held back: short in ${runCats()}, but the store is already at or above its fill target (use "Force allocate" above to send only the shortfall).</div>`:''}
- ${minNote(out)}${ratioNote(out)}${ruleNote(out)}${blockNote()}
+ ${focusNote(out)}${minNote(out)}${ratioNote(out)}${ruleNote(out)}${blockNote()}
  ${exN.length?`<div class="hint" style="margin-top:4px">Exhaust stock: ${f0(sum(exN.map(r=>r.units)))} units in ${exN.length} extra lines beyond the budgets (tagged "exhaust").</div>`:''}
  ${noProj?`<div class="hint" style="margin-top:4px">${noProj} fresh-pool SKUs have no demand projection (no similar SKUs) and were skipped.</div>`:''}
  ${!out.length?'<div class="warn" style="margin-top:6px">Nothing allocated: no store in scope has budget (fill after JIT + IST already ≥ '+Math.round(D.fresh.fill_budget*100)+'%), or no fresh SKU clears the demand bar.</div>':''}
